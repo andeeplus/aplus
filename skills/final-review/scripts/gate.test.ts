@@ -148,10 +148,6 @@ test('stamps a verdict with the reviews that ran, keeps it through the commit, a
 		expect(stamp('--reason', 'one constant').status).toBe(0);
 		expect(run('read', '--base', 'main').stdout).toBe('ready to ship\ntests\nbalanced\none constant\n');
 		expect(run('read', '--base', 'main', '--all').stderr).toContain('run all of them');
-		expect(run('read', '--base', 'main', '--posture', 'strict').stderr).toBe(
-			'stamped at balanced; run the gate at strict\n',
-		);
-		expect(run('read', '--base', 'main', '--posture', 'harsh').stderr).toContain('--posture is balanced or strict');
 
 		sh('add', 'a.ts', 'note.md');
 		sh('commit', '-qm', 'fix');
@@ -161,13 +157,28 @@ test('stamps a verdict with the reviews that ran, keeps it through the commit, a
 		expect(run('read', '--base', 'main').status).toBe(1);
 		expect(run('facts', '--base', 'main').stdout).toContain('small: no\n- new source file: b.ts\n');
 		expect(stamp('--reason', 'agent judged it fine').status).toBe(0);
-		expect(run('write', '--base', 'main', '--verdict', 'not ready', '--reviews', 'all').status).toBe(0);
-		expect(run('read', '--base', 'main').stderr).toBe('stamped not ready; run the gate\n');
-		const strict = ['--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all', '--posture', 'strict'];
-		expect(run('write', ...strict).status).toBe(0);
-		expect(run('read', '--base', 'main', '--all', '--posture', 'strict').stdout).toBe(
-			'ready to ship\nall\nstrict\n',
-		);
+		expect(run('write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all').status).toBe(0);
+		expect(run('read', '--base', 'main', '--all').stdout).toBe('ready to ship\nall\nbalanced\n');
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('a stamp keeps its posture, and neither a not-ready stamp nor a balanced one answers a strict run', () => {
+	const { repo } = scanRepo({ 'a.ts': 'export const a = 1;\n' });
+	const run = (...args: string[]) => gate([...args, '--base', 'main'], repo);
+	const write = (verdict: string, ...extra: string[]) =>
+		run('write', '--verdict', verdict, '--reviews', 'all', ...extra);
+	try {
+		writeFileSync(path.join(repo, 'a.ts'), 'export const a = 2;\n');
+		expect(write('ready to ship').code).toBe(0);
+		expect(run('read', '--posture', 'strict').stderr).toBe('stamped at balanced; run the gate at strict\n');
+		expect(run('read', '--posture', 'harsh').stderr).toContain('--posture is balanced or strict');
+		expect(write('not ready', '--posture', 'strict').code).toBe(0);
+		expect(run('read').stderr).toBe('stamped not ready; run the gate\n');
+		expect(write('ready to ship', '--posture', 'strict').code).toBe(0);
+		expect(run('read', '--posture', 'strict').stdout).toBe('ready to ship\nall\nstrict\n');
+		expect(run('read').stdout).toBe('ready to ship\nall\nstrict\n');
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}
@@ -336,6 +347,13 @@ test('a scan file adds, replaces and drops patterns by name, and a bad line fail
 	expect(scanLines([{ path: 'f', line: 1, text: 'db.query(1)' }], plain)).toHaveLength(1);
 });
 
+/** The `patterns:` line for these names, with or without a project scan file. */
+function header(names = SCAN_PATTERNS.map(({ name }) => name), withFile = false): string {
+	return `patterns: ${names.join(', ')}${withFile ? ` (with ${SCAN_FILE})` : ''}`;
+}
+
+const without = (name: string) => SCAN_PATTERNS.map((pattern) => pattern.name).filter((other) => other !== name);
+
 /** A repository on `main` with `files` committed, then checked out on a new branch. */
 function scanRepo(files: Record<string, string>): { repo: string; sh: (...args: string[]) => void } {
 	const repo = mkdtempSync(path.join(os.tmpdir(), 'gate-'));
@@ -373,7 +391,7 @@ test('scan prints committed, uncommitted and untracked workarounds as file:line,
 		expect(code).toBe(0);
 		expect(stdout).toBe(
 			[
-				'patterns: sleep, timeout, retry, swallow, suppress, type-escape, patch, accessor, marker',
+				header(),
 				'a.py:2  retry  retry(1)',
 				'a.py:3  sleep,marker  time.sleep(1)  # TODO',
 				'b.go:3  type-escape  func b(v interface{}) {}',
@@ -389,7 +407,7 @@ test('scan prints committed, uncommitted and untracked workarounds as file:line,
 test("scan diffs and reads the project's scan file at the merge base, and notes an edit the change makes to it", () => {
 	const { repo, sh } = scanRepo({ 'a.ts': 'export {};\n', [SCAN_FILE]: 'marker =\n' });
 	const scan = () => gate(['scan', '--base', 'main'], repo).stdout;
-	const header = `patterns: sleep, timeout, retry, swallow, suppress, type-escape, patch, accessor (with ${SCAN_FILE})`;
+	const scanned = header(without('marker'), true);
 	try {
 		sh('checkout', '-q', 'main');
 		writeFileSync(path.join(repo, SCAN_FILE), 'sleep =\n');
@@ -398,11 +416,11 @@ test("scan diffs and reads the project's scan file at the merge base, and notes 
 		sh('commit', '-qm', 'base moves on');
 		sh('checkout', '-q', 'fix/thing');
 		writeFileSync(path.join(repo, 'a.ts'), 'export {};\n// TODO\nretry(1);\n');
-		expect(scan()).toBe([header, 'a.ts:3  retry  retry(1);', 'hits: 1', ''].join('\n'));
+		expect(scan()).toBe([scanned, 'a.ts:3  retry  retry(1);', 'hits: 1', ''].join('\n'));
 		writeFileSync(path.join(repo, SCAN_FILE), 'retry =\n');
 		expect(scan()).toBe(
 			[
-				header,
+				scanned,
 				`note: the change edits ${SCAN_FILE}; the scan uses the merge base's copy`,
 				'a.ts:3  retry  retry(1);',
 				'hits: 1',
@@ -447,13 +465,7 @@ test('scan covers the current directory, with paths from the repository root', (
 		writeFileSync(path.join(repo, 'other-new.ts'), '// XXX\n');
 		execFileSync('git', ['config', 'diff.relative', 'true'], { cwd: repo });
 		expect(gate(['scan', '--base', 'main'], path.join(repo, 'pkg')).stdout).toBe(
-			[
-				'patterns: sleep, timeout, retry, swallow, suppress, type-escape, patch, accessor, marker',
-				'pkg/a.ts:2  marker  // TODO',
-				'pkg/b.ts:1  marker  // HACK',
-				'hits: 2',
-				'',
-			].join('\n'),
+			[header(), 'pkg/a.ts:2  marker  // TODO', 'pkg/b.ts:1  marker  // HACK', 'hits: 2', ''].join('\n'),
 		);
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
@@ -461,15 +473,21 @@ test('scan covers the current directory, with paths from the repository root', (
 });
 
 test('a stamp written from a subdirectory drops when a tracked file there changes', () => {
-	const { repo } = scanRepo({ 'pkg/a.ts': 'export const a = 1;\n' });
+	const { repo, sh } = scanRepo({ 'pkg/a.ts': 'export const a = 1;\n' });
 	const pkg = path.join(repo, 'pkg');
+	const stamp = () => gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], pkg);
+	const read = () => gate(['read', '--base', 'main'], pkg);
 	try {
+		sh('config', 'diff.relative', 'true');
 		writeFileSync(path.join(pkg, 'a.ts'), 'export const a = 2;\n');
-		const stamped = gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], pkg);
-		expect(stamped.code).toBe(0);
-		expect(gate(['read', '--base', 'main'], pkg).code).toBe(0);
+		writeFileSync(path.join(pkg, 'new.ts'), 'export const n = 1;\n');
+		expect(stamp().code).toBe(0);
+		expect(read().code).toBe(0);
 		writeFileSync(path.join(pkg, 'a.ts'), 'export const a = 3;\n');
-		expect(gate(['read', '--base', 'main'], pkg)).toEqual({ code: 1, stdout: '', stderr: 'unstamped\n' });
+		expect(read()).toEqual({ code: 1, stdout: '', stderr: 'unstamped\n' });
+		expect(stamp().code).toBe(0);
+		writeFileSync(path.join(pkg, 'new.ts'), 'export const n = 2;\n');
+		expect(read().code).toBe(1);
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}
@@ -487,6 +505,29 @@ test('facts and the stamp measure an untracked link or nested directory without 
 		rmSync(path.join(repo, 'dir-link'));
 		symlinkSync('a.ts', path.join(repo, 'dir-link'));
 		expect(gate(['read', '--base', 'main'], repo).code).toBe(1);
+		execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path.join(repo, 'dir') });
+		expect(gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], repo).code).toBe(0);
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(0);
+		rmSync(path.join(repo, 'dir'), { recursive: true });
+		writeFileSync(path.join(repo, 'dir'), 'now a file\n');
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(1);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('a change that deletes a tracked file, or turns a tracked directory into a file, is measured', () => {
+	const { repo } = scanRepo({ 'a.ts': 'export {};\n', 'lib/b.ts': 'export {};\n' });
+	const run = (...args: string[]) => gate([...args, '--base', 'main'], repo);
+	try {
+		rmSync(path.join(repo, 'a.ts'));
+		rmSync(path.join(repo, 'lib'), { recursive: true });
+		writeFileSync(path.join(repo, 'lib'), 'a file now\n');
+		expect(run('facts')).toMatchObject({ code: 0, stderr: '' });
+		expect(run('write', '--verdict', 'ready to ship', '--reviews', 'all').code).toBe(0);
+		expect(run('read').code).toBe(0);
+		writeFileSync(path.join(repo, 'a.ts'), 'export {};\n');
+		expect(run('read').code).toBe(1);
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}

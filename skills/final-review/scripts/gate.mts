@@ -7,14 +7,15 @@
  *        node --experimental-strip-types gate.mts scan --base <ref>
  *
  * Run it from inside the repository. `<ref>` is the base the change targets, such as `origin/<integration branch>`.
- * The change is the working tree against the merge base, plus untracked files. `facts` prints its size, as advice for
+ * The change is the working tree below the current directory against the merge base, plus untracked files there, with
+ * paths from the repository root. `facts` prints its size, as advice for
  * the agent's choice of reviews. `--reviews` is `all`, `none`, or a comma-separated list of `tests`, `quality`, `docs`
  * and `second-opinion`. `--posture` is `balanced` (the default) or `strict`. `write` stamps a verdict with its posture,
  * and refuses to skip a review without a reason. `read` prints a `ready to ship` stamp's verdict, reviews, posture and
  * reason when the change is the one stamped, and exits 1 otherwise; with `--all`, a stamp that skipped a review does
- * not count, and at `strict`, a `balanced` stamp does not. The stamp lives under the common git dir, shared by every worktree. `scan`
- * prints each added line below the current directory, outside lockfiles and prose, that matches a workaround
- * pattern, as leads for the quality reviewer; it never decides.
+ * not count, and at `strict`, a `balanced` stamp does not. The stamp lives under the common git dir, shared by every
+ * worktree. `scan` prints each added line, outside lockfiles and prose, that matches a workaround pattern, as leads
+ * for the quality reviewer; it never decides.
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -413,12 +414,13 @@ function git(cwd: string, args: string[]): string {
  * What git stores for a path in the working tree: a file's bytes, a link's target, a marker for a directory such as a
  * nested repository, or `null` when the path is gone.
  */
-export function entryContent(absolute: string): Buffer | null {
+function entryContent(absolute: string): Buffer | null {
 	let stat;
 	try {
 		stat = lstatSync(absolute);
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === 'ENOENT' || code === 'ENOTDIR') return null;
 		throw error;
 	}
 	if (stat.isSymbolicLink()) return Buffer.from(`link:${readlinkSync(absolute)}`);
@@ -462,7 +464,7 @@ export function isProsePath(file: string): boolean {
  * The prefix, context, rename, relative-path, submodule and text-conversion options override the user's diff
  * configuration, which would otherwise change the headers or the lines the parser reads.
  */
-export function collectAdded(cwd: string, root: string, mergeBase: string): AddedLine[] {
+function collectAdded(cwd: string, root: string, mergeBase: string): AddedLine[] {
 	const added = addedLines(
 		git(cwd, [
 			'-c',
