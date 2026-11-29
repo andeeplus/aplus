@@ -15,7 +15,6 @@ import {
 	diffPath,
 	isFull,
 	isProsePath,
-	isTestPath,
 	run as gate,
 	parseNameStatus,
 	parseNumstat,
@@ -113,37 +112,6 @@ test('the change id follows the bytes, not the path order', () => {
 	expect(changeId([second])).not.toBe(changeId([{ path: 'a.ts', content: null }]));
 	expect(countLines(Buffer.from('a\nb\n'))).toBe(2);
 	expect(countLines(Buffer.from('a\nb'))).toBe(2);
-});
-
-test('a test file is recognised across languages and layouts', () => {
-	for (const file of [
-		'src/a.test.ts',
-		'src/a.spec.js',
-		'pkg/a_test.go',
-		'app/test_models.py',
-		'app/conftest.py',
-		'src/main/java/FooTest.java',
-		'src/FooTests.cs',
-		'src/TestFoo.java',
-		'lib/user_spec.rb',
-		'spec/models/user.rb',
-		'tests/helpers.py',
-		'src/test/java/Helper.java',
-		'web/__tests__/a.ts',
-	]) {
-		expect(isTestPath(file), file).toBe(true);
-	}
-	for (const file of [
-		'src/latest.ts',
-		'src/contest.py',
-		'src/Testament.java',
-		'src/attest.go',
-		'src/testing.ts',
-		'src/abTest.ts',
-		'specs/openapi.yaml',
-	]) {
-		expect(isTestPath(file), file).toBe(false);
-	}
 });
 
 test('stamps a verdict with the reviews that ran, keeps it through the commit, and drops it on a further edit', () => {

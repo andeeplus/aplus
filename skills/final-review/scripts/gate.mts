@@ -248,19 +248,14 @@ export function withCounts(named: NamedFile[], counts: Map<string, Counts>): Dif
 	});
 }
 
-/** A test file: a name `TEST_NAME` matches, or anything under a `__tests__`, `test`, `tests` or `spec` folder. */
+/** A test file is `*.test.*`, `*.spec.*`, `*_test.*`, or anything under `__tests__`. */
 export function isTestPath(file: string): boolean {
-	const segments = file.replaceAll('\\', '/').split('/');
-	const base = segments.pop() ?? '';
-	return TEST_NAME.test(base) || segments.some((segment) => /^(?:__tests__|tests?|spec)$/.test(segment));
+	const normalized = file.replaceAll('\\', '/');
+	const base = path.posix.basename(normalized);
+	return (
+		/\.(test|spec)\.[^.]+$/.test(base) || /_test\.[^.]+$/.test(base) || normalized.split('/').includes('__tests__')
+	);
 }
-
-/**
- * A test file's name across languages: `a.test.ts`, `a.spec.js`, `a_test.go`, `user_spec.rb`, `test_models.py`,
- * `conftest.py`, `FooTest.java`, `FooTests.cs` and `TestFoo.java`.
- */
-const TEST_NAME =
-	/\.(?:test|spec)\.[^.]+$|_(?:test|spec)\.[^.]+$|^test_[^.]+\.[^.]+$|^conftest\.py$|^[A-Z]\w*[a-z0-9]Tests?\.[^.]+$|^Test[A-Z]\w*\.[^.]+$/;
 
 /**
  * Prose: Markdown and similar markup, and license or notice files. `facts` does not count a new one as new source;
