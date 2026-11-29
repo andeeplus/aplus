@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.0
+
+### Minor Changes
+
+- 113b31b: code-quality: review against an ordered standard of eight principles (correctness first, long-term vision, no workarounds, no unneeded complexity, easy to change and solid, independent modules, soft domain-driven design, orthogonality whenever possible), with a language-agnostic workaround checklist, judged by intent so a construct used as real behaviour is no finding, and a proportionality check. It applies to what a change adds or rewrites and to earlier unreleased work of the same workstream, never asks a change to retrofit code from before it, and has a `balanced` and a `strict` posture. define, debug and deliver link to it.
+
+    audit: apply code-quality at the standard's `strict` or `balanced` posture, with the audited area as the change and its workstream, and pass the posture on to deliver.
+
+### Patch Changes
+
+- 113b31b: create-pr: brief a stack's second opinion with each layer's issue or slice of the spec, and re-run each changed layer's gate with the layers below as its workstream
+- 113b31b: deliver: park an issue when the gate stops on a design decision, drafting the decision with its options; the gate fixes rework inside the change, and only out-of-scope findings and decisions become drafts. A track's gate is briefed with the posture, the second-opinion harness and the program's earlier unreleased work
+- 113b31b: final-review: pass `ready to ship` only when the checks are green and no counted `easy` or `rework` finding and no design decision is open, so the change meets code-quality's standard. Reviewers and the second opinion start from the change, the issue, spec or request, and the project instructions alone. Rework is fixed in the change, and a design decision ends the gate with options for the user. Findings apply only to the change's scope, which includes earlier unreleased work of the same workstream, at a `balanced` (default) or `strict` posture stamped with the verdict, and the gate ends in bounded steps: one fix pass, one re-check, with a fresh scan, where only findings the fixes introduced, `easy` or `rework` findings left unfixed, and correctness bugs or workarounds in the change, fixed then, count, and the second opinion's rounds. A stamped `not ready` is not reused, a review runs again once the change has changed since it last ran, and a caller can defer a named review. A new `scan` command lists added lines that match TypeScript and JavaScript workaround patterns, as leads for the quality reviewer; a project tunes them, or adds patterns for another language, in `.final-review-scan`, read at the merge base.
+- 113b31b: final-review: stop reusing a stamp after a tracked file changes when the gate runs from a subdirectory, measure an untracked link or nested repository without failing, leave lockfiles out of `facts` while the stamp still covers them, count a new `.txt` file as source and a license file as prose, keep a separate stamp per worktree on a detached HEAD, stamp a branch named like an earlier branch's folder, such as `fix` after `fix/thing`, never read a pipe or other special file, run in the directory it is started from rather than an inherited `INIT_CWD`, and print the shared lockfile list with `gate.mts locks`
+- 113b31b: second-opinion: brief the reviewer with the issue, spec or request, the posture and the project's instructions instead of the author's own review, give rounds 2 and 3 only the earlier findings and where each was fixed, use final-review's finding classes, and look for symptoms hidden instead of fixed
+
 ## 0.1.14
 
 ### Patch Changes
