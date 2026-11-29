@@ -12,9 +12,9 @@ Automatic from spec to PR, every gate included. It waits for the user only to re
 - **Ask before creating issues.** Show the drafts, delete the ones the user rejects, and create the rest.
 - **Confirm a program's track plan** once, before the first claim.
 - **Ask before a dangerous action:** one that is hard to undo or reaches past the change, such as merging, force-pushing, deleting a branch or data, a migration that could break a running system or lose data, a deploy, or changing repository or CI settings. The remove script keeps the branch, so running it needs no ask.
-- **Ask for nothing else.** Asking to deliver approves each push, PR and PR body edit, and answers the waits in triage, final-review and create-pr. Resolve a target, merge method or branch name from the project and the host skill. When a board exists, ask that skill's one-time question, then move the issue as it says. Set in progress and assign the logged-in user before creating the branch or changing code. Do not set done: that waits for merge.
+- **Ask for nothing else.** Asking to deliver approves each push, PR and PR body edit, and answers the waits in triage, final-review and create-pr, except a design decision, which parks the issue as step 7 says. Resolve a target, merge method or branch name from the project and the host skill. When a board exists, ask that skill's one-time question, then move the issue as it says. Set in progress and assign the logged-in user before creating the branch or changing code. Do not set done: that waits for merge.
 - **Park, don't stop.** When an issue cannot go on (a triage verdict other than `real bug` or `request`, work that already exists, an issue another agent already has in progress or in review, an open decision, a question from debug that blocks the fix, or a `not ready` verdict), record why, write a [handoff](../handoff/SKILL.md) note if it has a branch, run the remove script unless the caller keeps the worktree, skip the issues it blocks, and continue. In a track, it leaves the track as [programs](references/programs.md) says.
-- **Build to the bar final-review applies** ([code-quality](../code-quality/SKILL.md)): the durable fix, inside the issue's scope, following the code around it. Work outside the scope becomes a draft.
+- **Build to the bar final-review applies** ([code-quality's standard](../code-quality/references/standards.md)): the durable fix, inside the issue's scope, following the code around it. Work outside the scope becomes a draft.
 - **Keep the drafts in one scratch folder** outside the tree, unless the caller names one.
 
 ## References
@@ -27,12 +27,12 @@ Automatic from spec to PR, every gate included. It waits for the user only to re
 
 A draft is an issue that does not exist yet, written with [create-issue](../create-issue/SKILL.md). A ticket on the tracker is that issue: after its spec, build it.
 
-| When                                                 | Draft                                         |
-| ---------------------------------------------------- | --------------------------------------------- |
-| A ticket that stays one issue                        | none                                          |
-| An idea, and the project needs an issue              | The spec's issue, or every issue of a program |
-| Work that splits into a program                      | Each issue that does not exist yet            |
-| Out-of-scope work, a deferred finding, or a decision | That issue                                    |
+| When                                        | Draft                                         |
+| ------------------------------------------- | --------------------------------------------- |
+| A ticket that stays one issue               | none                                          |
+| An idea, and the project needs an issue     | The spec's issue, or every issue of a program |
+| Work that splits into a program             | Each issue that does not exist yet            |
+| Out-of-scope work or finding, or a decision | That issue                                    |
 
 ## Script
 
@@ -53,11 +53,11 @@ node --experimental-strip-types <this skill's folder>/scripts/remove-worktree.mt
     - A bug: its [Gherkin scenario](../gherkin/SKILL.md#a-bugs-scenario), in the PR body when the ticket has none, then [debug](../debug/SKILL.md).
     - A task: for each acceptance scenario, a test that fails first ([testing](../testing/SKILL.md)), then the code that makes it pass.
     - A refactor: the existing tests stay green; add one first where none covers the behaviour.
-7. **Gate.** Run [final-review](../final-review/SKILL.md); it chooses its reviews. When the caller named a second-opinion harness and model, pass them on. Fix what fits the issue's scope, red checks included. Draft the rest with [create-issue](../create-issue/SKILL.md): a decision when the fix is unclear or a program of its own. Keep nits for the PR body. If you changed the branch, run final-review once more and draft any new out-of-scope finding. A drafted finding counts as logged, since the user reviews drafts at the end; when the verdict is still `not ready`, park the issue and include its drafts in the report.
+7. **Gate.** Run [final-review](../final-review/SKILL.md); it chooses its reviews and fixes what is clear inside the change. When the caller named a posture, or a second-opinion harness and model, pass them on. Draft each out-of-scope finding with [create-issue](../create-issue/SKILL.md), and keep nits for the PR body. When it names a design decision, park the issue: draft the decision with its options, and include the drafts in the report. Otherwise, when it is `not ready` over a red check or an open finding, fix it and run final-review once more, and park the issue if it is still `not ready`.
 8. **Commit** with [commit-expert](../commit-expert/SKILL.md).
-9. **Open the PR** with create-pr. Name each deferred finding by title, and give the reviews that ran, with the reason for each skipped.
+9. **Open the PR** with create-pr. Name each drafted out-of-scope finding by title, and give the reviews that ran, with the reason for each skipped.
 10. **Worktree.** Run the remove script, unless the caller keeps the worktree.
-11. **Report** with the output below and every deferred draft. When the user answers, create the approved ones. When the issue opened a PR, link each from it and remove rejected ones from the PR body.
+11. **Report** with the output below and every draft. When the user answers, create the approved ones. When the issue opened a PR, link each from it and remove rejected ones from the PR body.
 
 ## Output
 
@@ -69,6 +69,6 @@ Verdict: ready to ship | parked at <step>: <reason>
 Reviews: all | <those that ran>; skipped: <reason>
 PRs: <url, one per stack layer> | not opened
 Moved: <issue> → <branch>: <reason>, for issues parked out of a track | none
-Drafts: <deferred findings drafted> | none
+Drafts: <out-of-scope findings and decisions drafted> | none
 Left: <open decisions and nits, file:line> | none
 ```
