@@ -1,6 +1,6 @@
 ---
 name: code-quality
-description: Run an extremely strict maintainability review for abstraction quality, giant files, and spaghetti-condition growth. Use for a strict code quality review, a deep code quality audit, or a harsh maintainability review.
+description: Run an extremely strict review of a change against an ordered engineering standard, correctness first and no workarounds, and for giant files and spaghetti-condition growth. Use for a strict code quality review, a deep code quality audit, a harsh maintainability review, or a workaround check.
 disable-model-invocation: true
 license: MIT (see LICENSE)
 metadata:
@@ -11,7 +11,7 @@ metadata:
 
 # Code quality
 
-Use this skill for an unusually strict review focused on implementation quality, maintainability, abstraction quality, and codebase health.
+Use this skill for an unusually strict review against [the standard](references/standards.md): correctness first, then design, implementation quality, maintainability, abstraction quality, and codebase health.
 
 Above all, this skill should push the reviewer to be **ambitious** about code structure. Do not merely identify local cleanup opportunities. Actively search for "code judo" moves: restructurings that preserve behavior while making the implementation dramatically simpler, smaller, more direct, and more elegant.
 
@@ -26,6 +26,23 @@ Start from this baseline:
 > Be extremely thorough and rigorous. Measure twice, cut once.
 
 ## Non-Negotiable Additional Standards
+
+### The standard
+
+Review what the change adds or rewrites against these eight principles, top to bottom; an earlier one wins a conflict. [references/standards.md](references/standards.md) defines each, how to recognise a violation, and its usual class, and sets the scope and the posture, `strict` unless the caller sets `balanced`. Scope and posture bound every rule below: restructuring code the change does not add or rewrite is a suggestion, never a blocker.
+
+1. **Correctness first:** right in every case it claims to handle.
+2. **Long-term vision:** the design that stays right as the system grows.
+3. **No workarounds:** fix the cause in the layer that owns it ([workaround checklist](references/workarounds.md)).
+4. **No unneeded complexity:** every mechanism earns its place, in proportion to the problem.
+5. **Easy to change, and solid:** a likely change stays local, and tests pin behaviour.
+6. **Independent modules:** clear contracts; no reaching into another module's internals.
+7. **Soft domain-driven design:** boundaries and names follow the domain and the project's vocabulary.
+8. **Orthogonality, whenever possible:** one concern per unit, one owner per piece of state.
+
+The rules below are the structural detail behind principles 4 to 8.
+
+### Structure
 
 Apply the baseline prompt above, plus these explicit review rules:
 
@@ -73,22 +90,11 @@ Apply the baseline prompt above, plus these explicit review rules:
     - If related updates can leave state half-applied, push for a more atomic structure.
     - Do not over-index on micro-optimizations, but do flag avoidable orchestration complexity that makes the implementation more brittle.
 
-### DRY and ETC
-
-8. **Keep shared knowledge in one place (DRY, Don't Repeat Yourself).**
-    - Consolidate rules, invariants and contracts that must change together; give them one owner and reuse it.
-    - Similar-looking code with independent reasons to change can stay separate. Extract an abstraction when the shared knowledge, not just the syntax, is the same.
-
-    **Orthogonality** is a preference. Do not unmix a project that already mixes concerns. Where the code already keeps two concerns apart, this change should not make one require a change to the other. When you can ask the user, ask once whether this review should treat it as blocking. Otherwise, flag a miss and do not block.
-
-9. **Make the next change easier (ETC, Easier To Change).**
-    - Prefer cohesive modules, explicit contracts and local changes. Judge an abstraction by a concrete change it makes easier and the coupling it removes.
-    - Keep the direct implementation when a general mechanism adds more concepts or coordination than it saves. Name the maintenance cost and propose the smallest durable improvement inside the task's scope.
-
 ## Primary Review Questions
 
 For every meaningful change, ask:
 
+- Does it meet each principle of the standard, in order?
 - Is there a "code judo" move that would make this dramatically simpler?
 - Can this change be reframed so fewer concepts, branches, or helper layers are needed?
 - Does this improve or worsen the local architecture?
@@ -173,6 +179,7 @@ Good phrases:
 
 Prioritize findings in this order:
 
+0. Violations of the standard, in its order
 1. Structural code-quality regressions
 2. Missed opportunities for dramatic simplification / code-judo restructuring
 3. Spaghetti / branching complexity increases
@@ -183,13 +190,13 @@ Prioritize findings in this order:
 
 Do not flood the review with low-value nits if there are larger structural issues.
 Prefer a smaller number of high-conviction comments over a long list of cosmetic notes.
-Do not treat an orthogonality miss as a blocker unless the user asked to treat it as blocking. Do not reclassify that miss as a presumptive blocker below.
 
 ## Approval Bar
 
 Do not approve merely because behavior seems correct.
 The bar for approval is:
 
+- the change meets the standard
 - no clear structural regression
 - no obvious missed opportunity to make the implementation dramatically simpler when such a path is visible
 - no unjustified file-size explosion

@@ -21,6 +21,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 Local modifications by aplus: renamed the skill to code-quality, retitled it,
-and replaced its trigger words; added the DRY and ETC rules, a note on
-orthogonality, and vendoring metadata. The original MIT notice above is unchanged.
+and replaced its trigger words and stance line; added an ordered standard of
+eight principles (references/standards.md), a workaround checklist
+(references/workarounds.md), a summary of the standard above the source's
+rules, now headed Structure, references to the standard in its review
+questions, priorities and approval bar, and vendoring metadata. The original MIT notice above is unchanged.
 Source: https://github.com/cursor/plugins/blob/6e3d2ea56d7d446b955eaae6ac4c8eef8bf504cf/cursor-team-kit/skills/thermo-nuclear-code-quality-review/SKILL.md
