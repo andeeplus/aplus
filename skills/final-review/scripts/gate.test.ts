@@ -117,7 +117,7 @@ test('the change id follows the bytes, not the path order', () => {
 
 test('the stamp path stays inside the gate directory', () => {
 	expect(gateFile('/repo/.git', 'fix/thing')).toBe(path.resolve('/repo/.git/gate/fix/thing'));
-	expect(() => gateFile('/repo/.git', '../outside')).toThrow(/Refusing branch name/);
+	expect(() => gateFile('/repo/.git', '../outside')).toThrow(/Refusing stamp key/);
 });
 
 test('stamps a verdict with the reviews that ran, keeps it through the commit, and drops it on a further edit', () => {
@@ -385,6 +385,7 @@ test('scan prints committed, uncommitted and untracked workarounds as file:line,
 		writeFileSync(path.join(repo, 'Cargo.lock'), 'retry = 1\n');
 		writeFileSync(path.join(repo, 'b.go'), 'package b\n\nfunc b(v interface{}) {}');
 		writeFileSync(path.join(repo, 'notes.md'), 'A workaround, with a retry.\n');
+		writeFileSync(path.join(repo, 'LICENSE'), 'No warranty; retry at your own risk.\n');
 		writeFileSync(path.join(repo, 'blob.bin'), Buffer.from([0, 1, 2, 0x72, 0x65, 0x74, 0x72, 0x79]));
 		mkdirSync(path.join(repo, 'dir'));
 		symlinkSync('dir', path.join(repo, 'dir-link'));
@@ -554,7 +555,7 @@ test('a change that deletes a tracked file, or turns a tracked directory into a 
 	}
 });
 
-test('facts and the stamp leave lockfiles out, as the scope commands do', () => {
+test('facts leaves lockfiles out, as the scope commands do, and the stamp still covers them', () => {
 	const { repo } = scanRepo({ 'a.ts': 'export {};\n', 'pkg/pnpm-lock.yaml': 'a: 1\n' });
 	const run = (...args: string[]) => gate([...args, '--base', 'main'], repo);
 	try {
@@ -565,8 +566,9 @@ test('facts and the stamp leave lockfiles out, as the scope commands do', () => 
 		);
 		writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1;\n');
 		expect(run('write', '--verdict', 'ready to ship', '--reviews', 'all').code).toBe(0);
-		writeFileSync(path.join(repo, 'pkg/pnpm-lock.yaml'), 'a: 4\n');
 		expect(run('read').code).toBe(0);
+		writeFileSync(path.join(repo, 'pkg/pnpm-lock.yaml'), 'a: 4\n');
+		expect(run('read').code).toBe(1);
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}
@@ -584,6 +586,20 @@ test('worktrees on a detached HEAD keep separate stamps', () => {
 		expect(stamp.code).toBe(0);
 		expect(gate(['read', '--base', 'main'], repo).code).toBe(0);
 		expect(gate(['read', '--base', 'main'], other)).toEqual({ code: 1, stdout: '', stderr: 'unstamped\n' });
+		const own = [
+			'write',
+			'--base',
+			'main',
+			'--verdict',
+			'ready to ship',
+			'--reviews',
+			'all',
+			'--posture',
+			'strict',
+		];
+		expect(gate(own, other).code).toBe(0);
+		expect(gate(['read', '--base', 'main'], other).stdout).toBe('ready to ship\nall\nstrict\n');
+		expect(gate(['read', '--base', 'main'], repo).stdout).toBe('ready to ship\nall\nbalanced\n');
 	} finally {
 		rmSync(other, { recursive: true, force: true });
 		rmSync(repo, { recursive: true, force: true });

@@ -8,14 +8,14 @@
  *
  * Run it from inside the repository. `<ref>` is the base the change targets, such as `origin/<integration branch>`.
  * The change is the working tree below the current directory against the merge base, plus untracked files there, with
- * paths from the repository root. `facts` prints its size, as advice for
- * the agent's choice of reviews. `--reviews` is `all`, `none`, or a comma-separated list of `tests`, `quality`, `docs`
+ * paths from the repository root. `facts` prints its size without lockfiles, as advice for the agent's choice of
+ * reviews; the stamp covers lockfiles too, so a lockfile change runs the gate again. `--reviews` is `all`, `none`, or a comma-separated list of `tests`, `quality`, `docs`
  * and `second-opinion`. `--posture` is `balanced` (the default) or `strict`. `write` stamps a verdict with its posture,
  * and refuses to skip a review without a reason. `read` prints a `ready to ship` stamp's verdict, reviews, posture and
  * reason when the change is the one stamped, and exits 1 otherwise; with `--all`, a stamp that skipped a review does
  * not count, and at `strict`, a `balanced` stamp does not. The stamp lives under the common git dir, one per branch
- * shared by every worktree, or one per worktree on a detached HEAD. `scan` prints each added line, outside lockfiles and prose, that matches a workaround pattern, as leads
- * for the quality reviewer; it never decides.
+ * shared by every worktree, or one per worktree on a detached HEAD. `scan` prints each added line, outside lockfiles
+ * and prose, that matches a workaround pattern, as leads for the quality reviewer; it never decides.
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -269,7 +269,10 @@ export function isTestPath(file: string): boolean {
 	);
 }
 
-/** Prose: Markdown and similar markup, and license or notice files. `facts` counts a new one as small; `scan` skips it. */
+/**
+ * Prose: Markdown and similar markup, and license or notice files. `facts` does not count a new one as new source;
+ * `scan` skips it.
+ */
 export function isProsePath(file: string): boolean {
 	const base = path.posix.basename(file.replaceAll('\\', '/'));
 	return /\.(md|mdx|rst|adoc)$/i.test(base) || /^(?:LICEN[CS]E|NOTICE|COPYING|AUTHORS)\b[\w.-]*$/.test(base);
@@ -283,7 +286,7 @@ export function changedLines(files: DiffFile[]): number {
 	return files.reduce((sum, file) => sum + file.additions + file.deletions, 0);
 }
 
-/** What makes a change more than small, as advice; empty when it is small. A new test or doc is not new source. */
+/** What makes a change more than small, as advice; empty when it is small. A new test or prose file is not new source. */
 export function blockers(files: DiffFile[]): string[] {
 	const reasons: string[] = [];
 	if (files.length > MAX_FILES) reasons.push(`${files.length} files, over ${MAX_FILES}`);
@@ -341,16 +344,19 @@ export function countLines(content: Buffer): number {
 function stampKey(cwd: string): string {
 	const branch = git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
 	if (branch !== 'HEAD') return branch;
-	const gitDir = path.resolve(cwd, git(cwd, ['rev-parse', '--git-dir']).trim());
-	return `detached/${createHash('sha256').update(gitDir).digest('hex').slice(0, 16)}`;
+	const gitDir = git(cwd, ['rev-parse', '--absolute-git-dir']).trim();
+	return `.detached/${createHash('sha256').update(gitDir).digest('hex').slice(0, 16)}`;
 }
 
-/** The stamp file for a branch. A name that would leave the gate directory is refused. */
-export function gateFile(commonDir: string, branch: string): string {
+/**
+ * The stamp file for a key from `stampKey`. A key that would leave the gate directory is refused. A detached key starts
+ * with `.`, which git refuses in a branch name, so the two never collide.
+ */
+export function gateFile(commonDir: string, key: string): string {
 	const root = path.resolve(commonDir, 'gate');
-	const file = path.resolve(root, branch);
-	if (!branch || branch.split(/[\\/]/).includes('..') || !file.startsWith(root + path.sep)) {
-		throw new Error(`Refusing branch name ${branch}`);
+	const file = path.resolve(root, key);
+	if (!key || key.split(/[\\/]/).includes('..') || !file.startsWith(root + path.sep)) {
+		throw new Error(`Refusing stamp key ${key}`);
 	}
 	return file;
 }
@@ -463,7 +469,15 @@ export function collect(cwd: string, base: string): { files: DiffFile[]; id: str
 		const binary = content.includes(0);
 		files.push({ status: 'A', path: file, additions: binary ? 0 : countLines(content), deletions: 0, binary });
 	}
-	const paths = new Set(files.flatMap((file) => (file.oldPath ? [file.path, file.oldPath] : [file.path])));
+	const locks = LOCKFILES.map((name) => `:(glob)**/${name}`);
+	const lockPaths = [
+		...git(cwd, ['diff', '-z', '--name-only', '--no-relative', mergeBase, '--', ...locks]).split('\0'),
+		...git(cwd, ['ls-files', '-z', '--full-name', '--others', '--exclude-standard', '--', ...locks]).split('\0'),
+	].filter(Boolean);
+	const paths = new Set([
+		...files.flatMap((file) => (file.oldPath ? [file.path, file.oldPath] : [file.path])),
+		...lockPaths,
+	]);
 	const entries = [...paths].map((file) => ({ path: file, content: entryContent(path.join(root, file)) }));
 	return { files, id: changeId(entries) };
 }
