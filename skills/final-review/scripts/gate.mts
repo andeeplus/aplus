@@ -5,6 +5,7 @@
  *        node --experimental-strip-types gate.mts read --base <ref> [--all] [--posture <balanced|strict>]
  *        node --experimental-strip-types gate.mts write --base <ref> --verdict "<ready to ship|not ready>" --reviews <all|none|list> [--posture <balanced|strict>] [--reason "<one line>"]
  *        node --experimental-strip-types gate.mts scan --base <ref>
+ *        node --experimental-strip-types gate.mts locks
  *
  * Run it from inside the repository. `<ref>` is the base the change targets, such as `origin/<integration branch>`.
  * The change is the working tree below the current directory against the merge base, plus untracked files there, with
@@ -15,13 +16,15 @@
  * reason when the change is the one stamped, and exits 1 otherwise; with `--all`, a stamp that skipped a review does
  * not count, and at `strict`, a `balanced` stamp does not. The stamp lives under the common git dir, one per branch
  * shared by every worktree, or one per worktree on a detached HEAD. `scan` prints each added line, outside lockfiles
- * and prose, that matches a workaround pattern, as leads for the quality reviewer; it never decides.
+ * and prose, that matches a workaround pattern, as leads for the quality reviewer; it never decides. `locks` prints the
+ * pathspecs that leave lockfiles out of the scope commands, one per line.
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { ONLY_LOCKS, SKIP_LOCKS } from './lockfiles.mts';
 
 export const MAX_FILES = 4;
 export const MAX_LINES = 60;
@@ -51,21 +54,6 @@ export type Stamp = { id: string; verdict: Verdict; reviews: Review[]; posture: 
 export type Pattern = { name: string; regex: RegExp };
 
 export type AddedLine = { path: string; line: number; text: string };
-
-/** Lockfiles, which a package manager writes; no command counts or scans them. */
-const LOCKFILES = [
-	'*.lock',
-	'*.lockb',
-	'*.lockfile',
-	'*-lock.json',
-	'*-lock.yaml',
-	'*-lock.yml',
-	'packages.lock.json',
-	'npm-shrinkwrap.json',
-	'go.sum',
-];
-
-const SKIP_LOCKS = LOCKFILES.map((name) => `:(exclude,glob)**/${name}`);
 
 /**
  * The default scan, one pattern per kind of workaround, across languages.
@@ -262,12 +250,17 @@ export function withCounts(named: NamedFile[], counts: Map<string, Counts>): Dif
 
 /** A test file is `*.test.*`, `*.spec.*`, `*_test.*`, or anything under `__tests__`. */
 export function isTestPath(file: string): boolean {
-	const normalized = file.replaceAll('\\', '/');
-	const base = path.posix.basename(normalized);
-	return (
-		/\.(test|spec)\.[^.]+$/.test(base) || /_test\.[^.]+$/.test(base) || normalized.split('/').includes('__tests__')
-	);
+	const segments = file.replaceAll('\\', '/').split('/');
+	const base = segments.pop() ?? '';
+	return TEST_NAME.test(base) || segments.some((segment) => /^(?:__tests__|tests?|specs?)$/.test(segment));
 }
+
+/**
+ * A test file's name across languages: `a.test.ts`, `a.spec.js`, `a_test.go`, `user_spec.rb`, `test_models.py`,
+ * `conftest.py`, `FooTest.java`, `FooTests.cs` and `TestFoo.java`.
+ */
+const TEST_NAME =
+	/\.(?:test|spec)\.[^.]+$|_(?:test|spec)\.[^.]+$|^test_[^.]+\.[^.]+$|^conftest\.py$|[a-z0-9]Tests?\.[^.]+$|^Test[A-Z]\w*\.[^.]+$/;
 
 /**
  * Prose: Markdown and similar markup, and license or notice files. `facts` does not count a new one as new source;
@@ -340,25 +333,25 @@ export function countLines(content: Buffer): number {
 	return content[content.length - 1] === 10 ? lines : lines + 1;
 }
 
-/** The branch's name, or, on a detached HEAD, a key for the worktree, so detached worktrees keep separate stamps. */
+/**
+ * The stamp's key: a hash of the branch's name, or, on a detached HEAD, of the worktree's git dir, so detached
+ * worktrees keep separate stamps.
+ *
+ * @remarks
+ * A hash keeps every stamp a flat file, so a branch named like the directory of an earlier one, such as `fix` after
+ * `fix/thing`, cannot collide with it.
+ */
 function stampKey(cwd: string): string {
 	const branch = git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
-	if (branch !== 'HEAD') return branch;
-	const gitDir = git(cwd, ['rev-parse', '--absolute-git-dir']).trim();
-	return `.detached/${createHash('sha256').update(gitDir).digest('hex').slice(0, 16)}`;
+	const owner =
+		branch === 'HEAD' ? `worktree:${git(cwd, ['rev-parse', '--absolute-git-dir']).trim()}` : `branch:${branch}`;
+	return createHash('sha256').update(owner).digest('hex').slice(0, 32);
 }
 
-/**
- * The stamp file for a key from `stampKey`. A key that would leave the gate directory is refused. A detached key starts
- * with `.`, which git refuses in a branch name, so the two never collide.
- */
+/** The stamp file for a key from `stampKey`. A key that is not a plain file name is refused. */
 export function gateFile(commonDir: string, key: string): string {
-	const root = path.resolve(commonDir, 'gate');
-	const file = path.resolve(root, key);
-	if (!key || key.split(/[\\/]/).includes('..') || !file.startsWith(root + path.sep)) {
-		throw new Error(`Refusing stamp key ${key}`);
-	}
-	return file;
+	if (!/^[\w-]+$/.test(key)) throw new Error(`Refusing stamp key ${key}`);
+	return path.join(path.resolve(commonDir, 'gate'), key);
 }
 
 export function parseStamp(text: string): Stamp | undefined {
@@ -427,9 +420,9 @@ function git(cwd: string, args: string[]): string {
 
 /**
  * What git stores for a path in the working tree: a file's bytes, a link's target, a marker for a directory such as a
- * nested repository, or `null` when the path is gone.
+ * nested repository or for a special file such as a pipe, which is never read, or `null` when the path is gone.
  */
-function entryContent(absolute: string): Buffer | null {
+export function entryContent(absolute: string): Buffer | null {
 	let stat;
 	try {
 		stat = lstatSync(absolute);
@@ -440,6 +433,7 @@ function entryContent(absolute: string): Buffer | null {
 	}
 	if (stat.isSymbolicLink()) return Buffer.from(`link:${readlinkSync(absolute)}`);
 	if (stat.isDirectory()) return Buffer.from('directory');
+	if (!stat.isFile()) return Buffer.from('special');
 	return readFileSync(absolute);
 }
 
@@ -469,10 +463,11 @@ export function collect(cwd: string, base: string): { files: DiffFile[]; id: str
 		const binary = content.includes(0);
 		files.push({ status: 'A', path: file, additions: binary ? 0 : countLines(content), deletions: 0, binary });
 	}
-	const locks = LOCKFILES.map((name) => `:(glob)**/${name}`);
 	const lockPaths = [
-		...git(cwd, ['diff', '-z', '--name-only', '--no-relative', mergeBase, '--', ...locks]).split('\0'),
-		...git(cwd, ['ls-files', '-z', '--full-name', '--others', '--exclude-standard', '--', ...locks]).split('\0'),
+		...git(cwd, ['diff', '-z', '--name-only', '--no-relative', mergeBase, '--', ...ONLY_LOCKS]).split('\0'),
+		...git(cwd, ['ls-files', '-z', '--full-name', '--others', '--exclude-standard', '--', ...ONLY_LOCKS]).split(
+			'\0',
+		),
 	].filter(Boolean);
 	const paths = new Set([
 		...files.flatMap((file) => (file.oldPath ? [file.path, file.oldPath] : [file.path])),
@@ -545,7 +540,7 @@ function scanFileAt(root: string, ref: string): string | undefined {
 }
 
 const USAGE =
-	'Usage: gate.mts facts --base <ref>\n       gate.mts read --base <ref> [--all] [--posture <balanced|strict>]\n       gate.mts write --base <ref> --verdict "<ready to ship|not ready>" --reviews <all|none|list> [--posture <balanced|strict>] [--reason "<one line>"]\n       gate.mts scan --base <ref>';
+	'Usage: gate.mts facts --base <ref>\n       gate.mts read --base <ref> [--all] [--posture <balanced|strict>]\n       gate.mts write --base <ref> --verdict "<ready to ship|not ready>" --reviews <all|none|list> [--posture <balanced|strict>] [--reason "<one line>"]\n       gate.mts scan --base <ref>\n       gate.mts locks';
 
 export type Result = { code: number; stdout: string; stderr: string };
 
@@ -571,6 +566,10 @@ export function run(args: string[], cwd: string): Result {
 			allowPositionals: true,
 		});
 		const [command] = positionals;
+		if (command === 'locks') {
+			out.push(...SKIP_LOCKS);
+			return done(0);
+		}
 		if (!values.base || !['facts', 'read', 'write', 'scan'].includes(command)) throw new Error(USAGE);
 		if (!POSTURES.includes(values.posture as Posture)) throw new Error(`--posture is ${POSTURES.join(' or ')}.`);
 		const posture = values.posture as Posture;
@@ -642,7 +641,7 @@ export function run(args: string[], cwd: string): Result {
 const isMain = process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename;
 
 if (isMain) {
-	const result = run(process.argv.slice(2), process.env.INIT_CWD ?? process.cwd());
+	const result = run(process.argv.slice(2), process.cwd());
 	process.stdout.write(result.stdout);
 	process.stderr.write(result.stderr);
 	process.exitCode = result.code;

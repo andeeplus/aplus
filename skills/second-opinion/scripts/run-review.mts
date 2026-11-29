@@ -20,6 +20,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { SKIP_LOCKS } from '../../final-review/scripts/lockfiles.mts';
 
 const USAGE =
 	'Usage: node --experimental-strip-types run-review.mts --base <ref> --notes <file> (--self <model> | --harness <h> --model <m>) [--round 1|2|3]';
@@ -164,19 +165,6 @@ function reviewer(harness: string, spec: string): Reviewer {
 	return { harness, model, effort };
 }
 
-/** Lockfiles of any language: a package manager writes them, so there is nothing to review. */
-const LOCKFILES = [
-	'*.lock',
-	'*.lockb',
-	'*.lockfile',
-	'*-lock.json',
-	'*-lock.yaml',
-	'*-lock.yml',
-	'packages.lock.json',
-	'npm-shrinkwrap.json',
-	'go.sum',
-];
-
 /**
  * @remarks
  * The diff is a file the reviewer reads, so the prompt stays small and the reviewer needs no shell, which not every
@@ -262,7 +250,6 @@ if (isMain) {
 		);
 	}
 
-	const skipLocks = LOCKFILES.map((name) => `:(exclude,glob)**/${name}`);
 	const diff = git(
 		'-C',
 		root,
@@ -270,9 +257,9 @@ if (isMain) {
 		git('-C', root, 'merge-base', values.base, 'HEAD').trim(),
 		'--',
 		'.',
-		...skipLocks,
+		...SKIP_LOCKS,
 	);
-	const untracked = git('-C', root, 'ls-files', '--others', '--exclude-standard', '--', '.', ...skipLocks)
+	const untracked = git('-C', root, 'ls-files', '--others', '--exclude-standard', '--', '.', ...SKIP_LOCKS)
 		.split('\n')
 		.filter(Boolean);
 	if (!diff && untracked.length === 0) {
