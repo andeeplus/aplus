@@ -43,7 +43,7 @@ beforeAll(() => {
 	bin = path.join(root, 'bin');
 	log = path.join(root, 'argv.json');
 	notes = path.join(root, 'notes.md');
-	writeFileSync(notes, 'Own review: fixed a missing null check; left the rename as a nit.\n');
+	writeFileSync(notes, 'Issue: return 404 for a missing user. Standards: AGENTS.md.\n');
 	mkdirSync(repo);
 	mkdirSync(bin);
 	for (const command of ['claude', 'agent', 'codex', 'opencode']) {
@@ -165,7 +165,8 @@ test('sends the brief, the round, the notes, every change since the merge base a
 	const prompt = argv[argv.length - 1];
 	expect(prompt).toContain('# Review from a second model');
 	expect(prompt).toContain('Round 1 of at most 3.');
-	expect(prompt).toContain('fixed a missing null check');
+	expect(prompt).toContain('The notes:');
+	expect(prompt).toContain('return 404 for a missing user');
 	expect(prompt).not.toContain('export const a');
 	expect(diff).toContain('-export const a = 1;\n+export const a = 3;');
 	expect(diff).not.toContain('pnpm-lock.yaml');
