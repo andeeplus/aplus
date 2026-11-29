@@ -183,3 +183,16 @@ test('findAudits lists the date folders of a scope or of every scope, and nothin
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test('findAudits skips files in the audit dir, such as .DS_Store, instead of reading them as scopes', () => {
+	const dir = mkdtempSync(path.join(os.tmpdir(), 'find-audit-'));
+	try {
+		mkdirSync(path.join(dir, 'api', '2026-10-01'), { recursive: true });
+		writeFileSync(path.join(dir, '.DS_Store'), '');
+		writeFileSync(path.join(dir, 'notes.md'), '');
+		expect(findAudits(dir)).toEqual([path.join(dir, 'api', '2026-10-01')]);
+		expect(findAudits(dir, 'notes.md')).toEqual([]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
