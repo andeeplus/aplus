@@ -15,10 +15,10 @@ The standard applies to what the change adds or rewrites: the lines it changes a
 
 The caller sets the posture; each skill that applies the standard names its default.
 
-| Posture    | Applies                                                                                                                                                                                                                   |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `balanced` | Principles 1, 3 and 4. Principles 2 and 5 to 8 only where the change adds a module or a contract, and then as `nit`, unless the change makes the design clearly worse, such as by coupling concerns the code keeps apart. |
-| `strict`   | Principles 1 to 8 in full.                                                                                                                                                                                                |
+| Posture    | Applies                                                                                                                                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `balanced` | Principles 1, 3 and 4. Principles 5 to 8 only where the change adds a module or a contract, and then as `nit`, unless the change makes the design clearly worse, such as by coupling concerns the code keeps apart. |
+| `strict`   | Principles 1 to 8 in full.                                                                                                                                                                                          |
 
 ## 1. Correctness first
 

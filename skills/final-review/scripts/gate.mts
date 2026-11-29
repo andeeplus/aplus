@@ -563,7 +563,10 @@ export function run(args: string[], cwd: string): Result {
 			out.push(
 				`patterns: ${patterns.map(({ name }) => name).join(', ') || 'none'}${projectScan === undefined ? '' : ` (with ${SCAN_FILE})`}`,
 			);
-			if (edited) out.push(`note: the change edits ${SCAN_FILE}; the scan uses the merge base's copy`);
+			if (edited) {
+				const used = projectScan === undefined ? 'the default patterns' : "the merge base's copy";
+				out.push(`note: the change edits ${SCAN_FILE}; the scan uses ${used}`);
+			}
 			for (const hit of hits)
 				out.push(`${hit.path}:${hit.line}  ${hit.names.join(',')}  ${hit.text.trim().slice(0, 200)}`);
 			out.push(`hits: ${hits.length}`);

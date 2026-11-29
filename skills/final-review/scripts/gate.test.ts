@@ -434,6 +434,25 @@ test("scan diffs and reads the project's scan file at the merge base, and notes 
 	}
 });
 
+test('a scan file the change adds is noted, and the scan keeps the default patterns', () => {
+	const { repo } = scanRepo({ 'a.ts': 'export {};\n' });
+	try {
+		writeFileSync(path.join(repo, SCAN_FILE), 'marker =\n');
+		writeFileSync(path.join(repo, 'a.ts'), 'export {};\n// TODO\n');
+		expect(gate(['scan', '--base', 'main'], repo).stdout).toBe(
+			[
+				header(),
+				`note: the change edits ${SCAN_FILE}; the scan uses the default patterns`,
+				'a.ts:2  marker  // TODO',
+				'hits: 1',
+				'',
+			].join('\n'),
+		);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
 test('scan fails on a bad scan file at the base, and ignores diff settings that change the headers', () => {
 	const { repo, sh } = scanRepo({ 'a.ts': 'export {};\n', [SCAN_FILE]: 'not a pattern\n' });
 	try {
