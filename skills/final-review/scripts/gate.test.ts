@@ -459,3 +459,35 @@ test('scan covers the current directory, with paths from the repository root', (
 		rmSync(repo, { recursive: true, force: true });
 	}
 });
+
+test('a stamp written from a subdirectory drops when a tracked file there changes', () => {
+	const { repo } = scanRepo({ 'pkg/a.ts': 'export const a = 1;\n' });
+	const pkg = path.join(repo, 'pkg');
+	try {
+		writeFileSync(path.join(pkg, 'a.ts'), 'export const a = 2;\n');
+		const stamped = gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], pkg);
+		expect(stamped.code).toBe(0);
+		expect(gate(['read', '--base', 'main'], pkg).code).toBe(0);
+		writeFileSync(path.join(pkg, 'a.ts'), 'export const a = 3;\n');
+		expect(gate(['read', '--base', 'main'], pkg)).toEqual({ code: 1, stdout: '', stderr: 'unstamped\n' });
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('facts and the stamp measure an untracked link or nested directory without reading through it', () => {
+	const { repo } = scanRepo({ 'a.ts': 'export {};\n' });
+	try {
+		mkdirSync(path.join(repo, 'dir'));
+		writeFileSync(path.join(repo, 'dir', 'inner.ts'), 'export {};\n');
+		symlinkSync('dir', path.join(repo, 'dir-link'));
+		expect(gate(['facts', '--base', 'main'], repo)).toMatchObject({ code: 0, stderr: '' });
+		expect(gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], repo).code).toBe(0);
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(0);
+		rmSync(path.join(repo, 'dir-link'));
+		symlinkSync('a.ts', path.join(repo, 'dir-link'));
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(1);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});

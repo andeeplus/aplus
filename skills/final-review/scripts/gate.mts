@@ -18,7 +18,7 @@
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -409,23 +409,42 @@ function git(cwd: string, args: string[]): string {
 	return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 }
 
-/** The working tree against the merge base, plus untracked files, and the identity of those bytes. */
+/**
+ * What git stores for a path in the working tree: a file's bytes, a link's target, a marker for a directory such as a
+ * nested repository, or `null` when the path is gone.
+ */
+export function entryContent(absolute: string): Buffer | null {
+	let stat;
+	try {
+		stat = lstatSync(absolute);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+		throw error;
+	}
+	if (stat.isSymbolicLink()) return Buffer.from(`link:${readlinkSync(absolute)}`);
+	if (stat.isDirectory()) return Buffer.from('directory');
+	return readFileSync(absolute);
+}
+
+/**
+ * The working tree below `cwd` against the merge base, plus untracked files, and the identity of those bytes. Paths
+ * are from the repository root, wherever `cwd` is.
+ */
 export function collect(cwd: string, base: string): { files: DiffFile[]; id: string } {
 	const mergeBase = git(cwd, ['merge-base', base, 'HEAD']).trim();
-	const diff = (format: string) => git(cwd, ['diff', '-z', format, '--find-renames', mergeBase, '--', '.']);
+	const root = git(cwd, ['rev-parse', '--show-toplevel']).trim();
+	const diff = (format: string) =>
+		git(cwd, ['diff', '-z', format, '--find-renames', '--no-relative', mergeBase, '--', '.']);
 	const files = withCounts(parseNameStatus(diff('--name-status')), parseNumstat(diff('--numstat')));
-	for (const file of git(cwd, ['ls-files', '-z', '--others', '--exclude-standard', '--', '.'])
+	for (const file of git(cwd, ['ls-files', '-z', '--full-name', '--others', '--exclude-standard', '--', '.'])
 		.split('\0')
 		.filter(Boolean)) {
-		const content = readFileSync(path.join(cwd, file));
+		const content = entryContent(path.join(root, file)) ?? Buffer.alloc(0);
 		const binary = content.includes(0);
 		files.push({ status: 'A', path: file, additions: binary ? 0 : countLines(content), deletions: 0, binary });
 	}
 	const paths = new Set(files.flatMap((file) => (file.oldPath ? [file.path, file.oldPath] : [file.path])));
-	const entries = [...paths].map((file) => {
-		const absolute = path.join(cwd, file);
-		return { path: file, content: existsSync(absolute) ? readFileSync(absolute) : null };
-	});
+	const entries = [...paths].map((file) => ({ path: file, content: entryContent(path.join(root, file)) }));
 	return { files, id: changeId(entries) };
 }
 
