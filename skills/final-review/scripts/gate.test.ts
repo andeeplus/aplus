@@ -1,22 +1,28 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import {
 	MAX_FILES,
 	MAX_LINES,
+	SCAN_FILE,
+	SCAN_PATTERNS,
+	addedLines,
 	blockers,
 	changeId,
 	countLines,
-	gateFile,
+	diffPath,
 	isFull,
+	isProsePath,
 	run as gate,
 	parseNameStatus,
 	parseNumstat,
 	parseReviews,
 	parseStamp,
 	reusable,
+	scanLines,
+	scanPatterns,
 	withCounts,
 	type DiffFile,
 } from './gate.mts';
@@ -75,20 +81,28 @@ test('reviews parse as all, none or a list in a fixed order, and an unknown name
 	expect(isFull(parseReviews('tests,quality,docs'))).toBe(false);
 });
 
-test('a stamp that skipped a review never answers a run that wants them all', () => {
-	const skipped = parseStamp('id=x\nverdict=ready to ship\nreviews=tests\nreason=typo in an error message\n');
+test('only a ready stamp answers, and never a run that wants every review or a stricter posture than it ran', () => {
+	const skipped = parseStamp(
+		'id=x\nverdict=ready to ship\nreviews=tests\nposture=balanced\nreason=typo in an error message\n',
+	);
 	expect(skipped).toEqual({
 		id: 'x',
 		verdict: 'ready to ship',
 		reviews: ['tests'],
+		posture: 'balanced',
 		reason: 'typo in an error message',
 	});
 	expect(reusable(skipped, 'x')).toBe(true);
 	expect(reusable(skipped, 'x', true)).toBe(false);
+	expect(reusable(skipped, 'x', false, 'strict')).toBe(false);
 	expect(reusable(skipped, 'y')).toBe(false);
-	expect(reusable(parseStamp('id=x\nverdict=ready to ship\nreviews=all\n'), 'x', true)).toBe(true);
-	expect(parseStamp('id=x\nverdict=maybe\nreviews=all\n')).toBeUndefined();
-	expect(parseStamp('id=x\nverdict=ready to ship\nreviews=lint\n')).toBeUndefined();
+	const strict = parseStamp('id=x\nverdict=ready to ship\nreviews=all\nposture=strict\n');
+	expect(reusable(strict, 'x', true, 'strict')).toBe(true);
+	expect(reusable(strict, 'x', true, 'balanced')).toBe(true);
+	expect(reusable(parseStamp('id=x\nverdict=not ready\nreviews=all\nposture=strict\n'), 'x')).toBe(false);
+	expect(parseStamp('id=x\nverdict=maybe\nreviews=all\nposture=strict\n')).toBeUndefined();
+	expect(parseStamp('id=x\nverdict=ready to ship\nreviews=lint\nposture=strict\n')).toBeUndefined();
+	expect(parseStamp('id=x\nverdict=ready to ship\nreviews=all\n')).toBeUndefined();
 });
 
 test('the change id follows the bytes, not the path order', () => {
@@ -98,11 +112,6 @@ test('the change id follows the bytes, not the path order', () => {
 	expect(changeId([second])).not.toBe(changeId([{ path: 'a.ts', content: null }]));
 	expect(countLines(Buffer.from('a\nb\n'))).toBe(2);
 	expect(countLines(Buffer.from('a\nb'))).toBe(2);
-});
-
-test('the stamp path stays inside the gate directory', () => {
-	expect(gateFile('/repo/.git', 'fix/thing')).toBe(path.resolve('/repo/.git/gate/fix/thing'));
-	expect(() => gateFile('/repo/.git', '../outside')).toThrow(/Refusing branch name/);
 });
 
 test('stamps a verdict with the reviews that ran, keeps it through the commit, and drops it on a further edit', () => {
@@ -131,7 +140,7 @@ test('stamps a verdict with the reviews that ran, keeps it through the commit, a
 		expect(run('read', '--base', 'main').stderr).toContain('unstamped');
 		expect(stamp().stderr).toContain('needs --reason');
 		expect(stamp('--reason', 'one constant').status).toBe(0);
-		expect(run('read', '--base', 'main').stdout).toBe('ready to ship\ntests\none constant\n');
+		expect(run('read', '--base', 'main').stdout).toBe('ready to ship\ntests\nbalanced\none constant\n');
 		expect(run('read', '--base', 'main', '--all').stderr).toContain('run all of them');
 
 		sh('add', 'a.ts', 'note.md');
@@ -143,7 +152,27 @@ test('stamps a verdict with the reviews that ran, keeps it through the commit, a
 		expect(run('facts', '--base', 'main').stdout).toContain('small: no\n- new source file: b.ts\n');
 		expect(stamp('--reason', 'agent judged it fine').status).toBe(0);
 		expect(run('write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all').status).toBe(0);
-		expect(run('read', '--base', 'main', '--all').stdout).toBe('ready to ship\nall\n');
+		expect(run('read', '--base', 'main', '--all').stdout).toBe('ready to ship\nall\nbalanced\n');
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('a stamp keeps its posture, and neither a not-ready stamp nor a balanced one answers a strict run', () => {
+	const { repo } = scanRepo({ 'a.ts': 'export const a = 1;\n' });
+	const run = (...args: string[]) => gate([...args, '--base', 'main'], repo);
+	const write = (verdict: string, ...extra: string[]) =>
+		run('write', '--verdict', verdict, '--reviews', 'all', ...extra);
+	try {
+		writeFileSync(path.join(repo, 'a.ts'), 'export const a = 2;\n');
+		expect(write('ready to ship').code).toBe(0);
+		expect(run('read', '--posture', 'strict').stderr).toBe('stamped at balanced; run the gate at strict\n');
+		expect(run('read', '--posture', 'harsh').stderr).toContain('--posture is balanced or strict');
+		expect(write('not ready', '--posture', 'strict').code).toBe(0);
+		expect(run('read').stderr).toBe('stamped not ready; run the gate\n');
+		expect(write('ready to ship', '--posture', 'strict').code).toBe(0);
+		expect(run('read', '--posture', 'strict').stdout).toBe('ready to ship\nall\nstrict\n');
+		expect(run('read').stdout).toBe('ready to ship\nall\nstrict\n');
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}
@@ -161,12 +190,475 @@ test('the command line prints the result and sets the exit code', () => {
 		sh('commit', '-qm', 'init');
 		const result = spawnSync(process.execPath, ['--experimental-strip-types', SCRIPT, 'read', '--base', 'main'], {
 			cwd: repo,
-			env: { ...process.env, INIT_CWD: repo },
+			env: { ...process.env, INIT_CWD: os.tmpdir() },
 			encoding: 'utf8',
 		});
-		expect(result.status).toBe(1);
 		expect(result.stderr).toBe('unstamped\n');
+		expect(result.status).toBe(1);
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}
+});
+
+test('parses the added lines of a zero-context diff, numbered as in the new file, and skips a deleted file', () => {
+	const diff = [
+		'diff --git a/src/a.ts b/src/a.ts',
+		'--- a/src/a.ts',
+		'+++ b/src/a.ts',
+		'@@ -3 +3,2 @@ export function a() {',
+		'-\told();',
+		'+\tnew();',
+		'++++ starts with pluses',
+		'@@ -10,0 +12,3 @@',
+		'+tail',
+		' context',
+		'+after context',
+		'diff --git a/gone.ts b/gone.ts',
+		'--- a/gone.ts',
+		'+++ /dev/null',
+		'@@ -1 +0,0 @@',
+		'-x',
+	].join('\n');
+	expect(addedLines(diff)).toEqual([
+		{ path: 'src/a.ts', line: 3, text: '\tnew();' },
+		{ path: 'src/a.ts', line: 4, text: '+++ starts with pluses' },
+		{ path: 'src/a.ts', line: 12, text: 'tail' },
+		{ path: 'src/a.ts', line: 14, text: 'after context' },
+	]);
+});
+
+test('a diff header path loses the tab after a spaced name and its C quoting', () => {
+	expect(diffPath('b/sub dir/a file.ts\t')).toBe('b/sub dir/a file.ts');
+	expect(diffPath('"b/we\\"ird\\\\name\\t.ts"')).toBe('b/we"ird\\name\t.ts');
+	expect(diffPath('"b/caf\\303\\251.ts"')).toBe('b/café.ts');
+	expect(diffPath('"b/a\\"\u{1F600}.ts"')).toBe('b/a"\u{1F600}.ts');
+});
+
+test('prose is Markdown-like markup and license files, not every text file, for both facts and the scan', () => {
+	expect(blockers([file({ status: 'A', path: 'LICENSE' })])).toEqual([]);
+	expect(blockers([file({ status: 'A', path: 'CMakeLists.txt' })])).toEqual(['new source file: CMakeLists.txt']);
+	for (const file of ['README.md', 'docs/a.mdx', 'LICENSE', 'pkg/NOTICE.txt'])
+		expect(isProsePath(file), file).toBe(true);
+	for (const file of ['CMakeLists.txt', 'requirements.txt', 'src/license.ts'])
+		expect(isProsePath(file), file).toBe(false);
+});
+
+test('the default patterns catch TypeScript and JavaScript workarounds and leave plain code alone', () => {
+	const hits = (text: string) =>
+		scanLines([{ path: 'f', line: 1, text }], SCAN_PATTERNS).flatMap(({ names }) => names);
+	const cases: [string, string][] = [
+		['await new Promise((r) => setTimeout(r, 50));', 'sleep'],
+		['const timer = setInterval(poll, 20);', 'sleep'],
+		['queueMicrotask(flush);', 'sleep'],
+		['await sleep(100);', 'sleep'],
+		['delay(100)', 'sleep'],
+		['cy.wait(500);', 'sleep'],
+		["test('loads', { timeout: 30_000 }, run);", 'timeout'],
+		['const signal = AbortSignal.timeout(ms);', 'timeout'],
+		['.timeout(5000)', 'timeout'],
+		['for (let retries = 0; retries < 3; retries++) {', 'retry'],
+		['} catch {}', 'swallow'],
+		['} catch {', 'swallow'],
+		['} catch (error) { }', 'swallow'],
+		['} catch (e) { /* ignore */ }', 'swallow'],
+		['load().catch(() => {});', 'swallow'],
+		['load().catch(() => undefined);', 'swallow'],
+		['load().catch(() => void 0);', 'swallow'],
+		['// @ts-expect-error', 'suppress'],
+		['// @ts-ignore', 'suppress'],
+		['// eslint-disable-next-line no-console', 'suppress'],
+		['// oxlint-disable-next-line', 'suppress'],
+		['/* istanbul ignore next */', 'suppress'],
+		['const config = raw as any;', 'type-escape'],
+		['const store = value as unknown as Store;', 'type-escape'],
+		['function f(input: any) {', 'type-escape'],
+		['const map: Record<string, any> = {};', 'type-escape'],
+		['Array.prototype.last = function () {};', 'patch'],
+		['globalThis.fetch = fakeFetch;', 'patch'],
+		['  "overrides": {', 'patch'],
+		["Object.defineProperty(config, 'paths', { get: resolve });", 'accessor'],
+		['get outDir(): string {', 'accessor'],
+		['// TODO: remove once upstream fixes it', 'marker'],
+		['// workaround for a race in the watcher', 'marker'],
+		['// WORKAROUND: see upstream', 'marker'],
+	];
+	for (const [text, name] of cases) expect(hits(text), text).toContain(name);
+	for (const text of [
+		'const total = items.reduce((sum, item) => sum + item.price, 0);',
+		'return { company: anyone };',
+		'} catch (error) {',
+		'if (globalThis.fetch === undefined) return;',
+	]) {
+		expect(hits(text), text).toEqual([]);
+	}
+});
+
+test('a scan file adds, replaces and drops patterns by name, and a bad line fails with its line number', () => {
+	const patterns = scanPatterns(
+		'# project scan\n\nraw-sql = /\\bquery\\(`/\nretry = /\\bbackoff\\b/i\nmarker =\n',
+		SCAN_PATTERNS,
+	);
+	const names = patterns.map(({ name }) => name);
+	expect(names).toContain('raw-sql');
+	expect(names).not.toContain('marker');
+	expect(names.indexOf('retry')).toBe(SCAN_PATTERNS.findIndex(({ name }) => name === 'retry'));
+	const hits = (text: string) => scanLines([{ path: 'f', line: 1, text }], patterns).flatMap(({ names }) => names);
+	expect(hits('db.query(`select 1`)')).toEqual(['raw-sql']);
+	expect(hits('await Backoff(attempt)')).toEqual(['retry']);
+	expect(hits('retry(task)')).toEqual([]);
+	expect(hits('// TODO later')).toEqual([]);
+	expect(() => scanPatterns('a\nnot a pattern')).toThrow(`${SCAN_FILE}:1: expected "name = regex"`);
+	expect(() => scanPatterns('broken = (')).toThrow(`${SCAN_FILE}:1:`);
+	expect(() => scanPatterns('\ntick = /setTimeout/g')).toThrow(`${SCAN_FILE}:2: the g and y flags`);
+	expect(() => scanPatterns('tick = /setTimeout/y')).toThrow(`${SCAN_FILE}:1: the g and y flags`);
+	const plain = scanPatterns('plain = query\\(', []);
+	expect(scanLines([{ path: 'f', line: 1, text: 'db.query(1)' }], plain)).toHaveLength(1);
+});
+
+/** The `patterns:` line for these names, with or without a project scan file. */
+function header(names = SCAN_PATTERNS.map(({ name }) => name), withFile = false): string {
+	return `patterns: ${names.join(', ')}${withFile ? ` (with ${SCAN_FILE})` : ''}`;
+}
+
+const without = (name: string) => SCAN_PATTERNS.map((pattern) => pattern.name).filter((other) => other !== name);
+
+/** A repository on `main` with `files` committed, then checked out on a new branch. */
+function scanRepo(files: Record<string, string>): { repo: string; sh: (...args: string[]) => void } {
+	const repo = mkdtempSync(path.join(os.tmpdir(), 'gate-'));
+	const sh = (...args: string[]) => {
+		execFileSync('git', args, { cwd: repo });
+	};
+	sh('init', '-q', '-b', 'main');
+	sh('config', 'user.email', 'a@b.c');
+	sh('config', 'user.name', 't');
+	for (const [file, content] of Object.entries(files)) {
+		mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+		writeFileSync(path.join(repo, file), content);
+	}
+	sh('add', '.');
+	sh('commit', '-qm', 'init');
+	sh('checkout', '-q', '-b', 'fix/thing');
+	return { repo, sh };
+}
+
+test('scan prints committed, uncommitted and untracked workarounds as file:line, and skips lockfiles, prose, binaries and links', () => {
+	const { repo, sh } = scanRepo({
+		'a.ts': 'export function a() {\n\treturn 1;\n}\n',
+		'pkg/pnpm-lock.yaml': 'a: 1\n',
+	});
+	try {
+		writeFileSync(path.join(repo, 'a.ts'), 'export function a() {\n\tretry(1);\n\treturn 1;\n}\n');
+		sh('commit', '-qam', 'committed');
+		writeFileSync(
+			path.join(repo, 'a.ts'),
+			'export function a() {\n\tretry(1);\n\tsetTimeout(a, 1); // TODO\n\treturn 1;\n}\n',
+		);
+		writeFileSync(path.join(repo, 'pkg/pnpm-lock.yaml'), 'retry: 1\n');
+		writeFileSync(path.join(repo, 'Cargo.lock'), 'retry = 1\n');
+		writeFileSync(path.join(repo, 'b.ts'), 'export {};\n\nexport const b = (v: any) => v;');
+		writeFileSync(path.join(repo, 'notes.md'), 'A workaround, with a retry.\n');
+		writeFileSync(path.join(repo, 'LICENSE'), 'No warranty; retry at your own risk.\n');
+		writeFileSync(path.join(repo, 'blob.bin'), Buffer.from([0, 1, 2, 0x72, 0x65, 0x74, 0x72, 0x79]));
+		mkdirSync(path.join(repo, 'dir'));
+		symlinkSync('dir', path.join(repo, 'dir-link'));
+		symlinkSync('a.ts', path.join(repo, 'file-link'));
+		const { code, stdout } = gate(['scan', '--base', 'main'], repo);
+		expect(code).toBe(0);
+		expect(stdout).toBe(
+			[
+				header(),
+				'a.ts:2  retry  retry(1);',
+				'a.ts:3  sleep,marker  setTimeout(a, 1); // TODO',
+				'b.ts:3  type-escape  export const b = (v: any) => v;',
+				'hits: 3',
+				'',
+			].join('\n'),
+		);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test("scan diffs and reads the project's scan file at the merge base, and notes an edit the change makes to it", () => {
+	const { repo, sh } = scanRepo({ 'a.ts': 'export {};\n', [SCAN_FILE]: 'marker =\n' });
+	const scan = () => gate(['scan', '--base', 'main'], repo).stdout;
+	const scanned = header(without('marker'), true);
+	try {
+		sh('checkout', '-q', 'main');
+		writeFileSync(path.join(repo, SCAN_FILE), 'sleep =\n');
+		writeFileSync(path.join(repo, 'later.ts'), '// HACK\n');
+		sh('add', '.');
+		sh('commit', '-qm', 'base moves on');
+		sh('checkout', '-q', 'fix/thing');
+		writeFileSync(path.join(repo, 'a.ts'), 'export {};\n// TODO\nretry(1);\n');
+		expect(scan()).toBe([scanned, 'a.ts:3  retry  retry(1);', 'hits: 1', ''].join('\n'));
+		writeFileSync(path.join(repo, SCAN_FILE), 'retry =\n');
+		expect(scan()).toBe(
+			[
+				scanned,
+				`note: the change edits ${SCAN_FILE}; the scan uses the merge base's copy`,
+				'a.ts:3  retry  retry(1);',
+				'hits: 1',
+				'',
+			].join('\n'),
+		);
+		rmSync(path.join(repo, SCAN_FILE));
+		expect(scan()).toContain(`note: the change edits ${SCAN_FILE}`);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('a scan file the change adds is noted, and the scan keeps the default patterns', () => {
+	const { repo } = scanRepo({ 'a.ts': 'export {};\n' });
+	try {
+		writeFileSync(path.join(repo, SCAN_FILE), 'marker =\n');
+		writeFileSync(path.join(repo, 'a.ts'), 'export {};\n// TODO\n');
+		expect(gate(['scan', '--base', 'main'], repo).stdout).toBe(
+			[
+				header(),
+				`note: the change edits ${SCAN_FILE}; the scan uses the default patterns`,
+				'a.ts:2  marker  // TODO',
+				'hits: 1',
+				'',
+			].join('\n'),
+		);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('scan fails on a bad scan file at the base, and ignores diff settings that change the headers', () => {
+	const { repo, sh } = scanRepo({ 'a.ts': 'export {};\n', [SCAN_FILE]: 'not a pattern\n' });
+	try {
+		writeFileSync(path.join(repo, 'a.ts'), 'export {};\n// TODO\n');
+		expect(gate(['scan', '--base', 'main'], repo)).toEqual({
+			code: 1,
+			stdout: '',
+			stderr: `[error] ${SCAN_FILE}:1: expected "name = regex"\n`,
+		});
+		writeFileSync(path.join(repo, SCAN_FILE), '');
+		sh('commit', '-qam', 'empty scan file');
+		sh('branch', '-f', 'main');
+		sh('config', 'diff.mnemonicPrefix', 'true');
+		sh('config', 'diff.noprefix', 'true');
+		sh('config', 'diff.external', 'false');
+		writeFileSync(path.join(repo, 'a.ts'), 'export {};\n// TODO\n// HACK\n');
+		expect(gate(['scan', '--base', 'main'], repo).stdout).toContain('a.ts:3  marker  // HACK\n');
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('scan covers the current directory, with paths from the repository root', () => {
+	const { repo } = scanRepo({ 'pkg/a.ts': 'export {};\n', 'other.ts': 'export {};\n' });
+	try {
+		writeFileSync(path.join(repo, 'pkg/a.ts'), 'export {};\n// TODO\n');
+		writeFileSync(path.join(repo, 'pkg/b.ts'), '// HACK\n');
+		writeFileSync(path.join(repo, 'other.ts'), '// FIXME\n');
+		writeFileSync(path.join(repo, 'other-new.ts'), '// XXX\n');
+		execFileSync('git', ['config', 'diff.relative', 'true'], { cwd: repo });
+		expect(gate(['scan', '--base', 'main'], path.join(repo, 'pkg')).stdout).toBe(
+			[header(), 'pkg/a.ts:2  marker  // TODO', 'pkg/b.ts:1  marker  // HACK', 'hits: 2', ''].join('\n'),
+		);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('a stamp written from a subdirectory drops when a tracked file there changes', () => {
+	const { repo, sh } = scanRepo({ 'pkg/a.ts': 'export const a = 1;\n' });
+	const pkg = path.join(repo, 'pkg');
+	const stamp = () => gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], pkg);
+	const read = () => gate(['read', '--base', 'main'], pkg);
+	try {
+		sh('config', 'diff.relative', 'true');
+		writeFileSync(path.join(pkg, 'a.ts'), 'export const a = 2;\n');
+		writeFileSync(path.join(pkg, 'new.ts'), 'export const n = 1;\n');
+		expect(stamp().code).toBe(0);
+		expect(read().code).toBe(0);
+		writeFileSync(path.join(pkg, 'a.ts'), 'export const a = 3;\n');
+		expect(read()).toEqual({ code: 1, stdout: '', stderr: 'unstamped\n' });
+		expect(stamp().code).toBe(0);
+		writeFileSync(path.join(pkg, 'new.ts'), 'export const n = 2;\n');
+		expect(read().code).toBe(1);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('facts and the stamp measure an untracked link or nested directory without reading through it', () => {
+	const { repo } = scanRepo({ 'a.ts': 'export {};\n' });
+	try {
+		mkdirSync(path.join(repo, 'dir'));
+		writeFileSync(path.join(repo, 'dir', 'inner.ts'), 'export {};\n');
+		symlinkSync('dir', path.join(repo, 'dir-link'));
+		expect(gate(['facts', '--base', 'main'], repo)).toMatchObject({ code: 0, stderr: '' });
+		expect(gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], repo).code).toBe(0);
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(0);
+		rmSync(path.join(repo, 'dir-link'));
+		symlinkSync('a.ts', path.join(repo, 'dir-link'));
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(1);
+		execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: path.join(repo, 'dir') });
+		expect(gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], repo).code).toBe(0);
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(0);
+		rmSync(path.join(repo, 'dir'), { recursive: true });
+		writeFileSync(path.join(repo, 'dir'), 'now a file\n');
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(1);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('a change that deletes a tracked file, or turns a tracked directory into a file, is measured', () => {
+	const { repo } = scanRepo({ 'a.ts': 'export {};\n', 'lib/b.ts': 'export {};\n' });
+	const run = (...args: string[]) => gate([...args, '--base', 'main'], repo);
+	try {
+		rmSync(path.join(repo, 'a.ts'));
+		rmSync(path.join(repo, 'lib'), { recursive: true });
+		writeFileSync(path.join(repo, 'lib'), 'a file now\n');
+		expect(run('facts')).toMatchObject({ code: 0, stderr: '' });
+		expect(run('write', '--verdict', 'ready to ship', '--reviews', 'all').code).toBe(0);
+		expect(run('read').code).toBe(0);
+		writeFileSync(path.join(repo, 'a.ts'), 'export {};\n');
+		expect(run('read').code).toBe(1);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('facts leaves lockfiles out, as the scope commands do, and the stamp still covers them', () => {
+	const { repo } = scanRepo({ 'a.ts': 'export {};\n', 'pkg/pnpm-lock.yaml': 'a: 1\n' });
+	const run = (...args: string[]) => gate([...args, '--base', 'main'], repo);
+	try {
+		writeFileSync(path.join(repo, 'pkg/pnpm-lock.yaml'), 'a: 2\nb: 3\n');
+		writeFileSync(path.join(repo, 'Cargo.lock'), 'x = 1\n');
+		expect(run('facts').stdout).toBe(
+			`files: 0 of at most ${MAX_FILES}\nlines: 0 of at most ${MAX_LINES}\nsmall: yes\n`,
+		);
+		writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1;\n');
+		expect(run('write', '--verdict', 'ready to ship', '--reviews', 'all').code).toBe(0);
+		expect(run('read').code).toBe(0);
+		writeFileSync(path.join(repo, 'pkg/pnpm-lock.yaml'), 'a: 4\n');
+		expect(run('read').code).toBe(1);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('worktrees on a detached HEAD keep separate stamps', () => {
+	const { repo, sh } = scanRepo({ 'a.ts': 'export {};\n' });
+	const other = mkdtempSync(path.join(os.tmpdir(), 'gate-wt-'));
+	rmSync(other, { recursive: true });
+	try {
+		sh('checkout', '-q', '--detach');
+		sh('worktree', 'add', '-q', '--detach', other, 'HEAD');
+		for (const tree of [repo, other]) writeFileSync(path.join(tree, 'a.ts'), 'export const a = 1;\n');
+		const stamp = gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], repo);
+		expect(stamp.code).toBe(0);
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(0);
+		expect(gate(['read', '--base', 'main'], other)).toEqual({ code: 1, stdout: '', stderr: 'unstamped\n' });
+		const own = [
+			'write',
+			'--base',
+			'main',
+			'--verdict',
+			'ready to ship',
+			'--reviews',
+			'all',
+			'--posture',
+			'strict',
+		];
+		expect(gate(own, other).code).toBe(0);
+		expect(gate(['read', '--base', 'main'], other).stdout).toBe('ready to ship\nall\nstrict\n');
+		expect(gate(['read', '--base', 'main'], repo).stdout).toBe('ready to ship\nall\nbalanced\n');
+	} finally {
+		rmSync(other, { recursive: true, force: true });
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('scan cuts a long hit to 200 characters', () => {
+	const { repo } = scanRepo({ 'a.ts': 'export {};\n' });
+	try {
+		const line = `// TODO ${'x'.repeat(300)}`;
+		writeFileSync(path.join(repo, 'a.ts'), `export {};\n${line}\n`);
+		expect(gate(['scan', '--base', 'main'], repo).stdout).toContain(
+			`a.ts:2  marker  ${line.slice(0, 200)}\nhits: 1\n`,
+		);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('a pipe or other special file is measured without being read', () => {
+	const { repo, sh } = scanRepo({ 'a.ts': 'export {};\n', pipe: 'was a file\n' });
+	try {
+		sh('rm', '-q', '--cached', 'pipe');
+		rmSync(path.join(repo, 'pipe'));
+		execFileSync('mkfifo', [path.join(repo, 'pipe')]);
+		expect(gate(['facts', '--base', 'main'], repo)).toMatchObject({ code: 0, stderr: '' });
+		expect(gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], repo).code).toBe(0);
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(0);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('a branch whose name was once a directory of stamps still gets its own stamp', () => {
+	const { repo, sh } = scanRepo({ 'a.ts': 'export {};\n' });
+	const stamp = () => gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], repo);
+	try {
+		writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1;\n');
+		sh('commit', '-qam', 'a');
+		expect(stamp().code).toBe(0);
+		sh('checkout', '-q', '-b', 'fix-tmp');
+		sh('branch', '-D', 'fix/thing');
+		sh('branch', '-m', 'fix');
+		expect(stamp()).toMatchObject({ code: 0, stderr: '' });
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(0);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('a file moved across directories is measured through facts and the stamp', () => {
+	const { repo, sh } = scanRepo({ 'src/a.ts': 'export const a = 1;\nexport const b = 2;\nexport const c = 3;\n' });
+	try {
+		sh('config', 'diff.renames', 'false');
+		mkdirSync(path.join(repo, 'lib'));
+		sh('mv', 'src/a.ts', 'lib/a.ts');
+		sh('commit', '-qm', 'move');
+		expect(gate(['facts', '--base', 'main'], repo).stdout).toContain(
+			'- moved across directories: src/a.ts -> lib/a.ts\n',
+		);
+		expect(gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], repo).code).toBe(0);
+		writeFileSync(path.join(repo, 'lib/a.ts'), 'export const a = 9;\n');
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(1);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('a stamp with no reviews needs a reason, and reads back as none', () => {
+	const { repo } = scanRepo({ 'a.ts': 'export {};\n' });
+	const write = (...extra: string[]) =>
+		gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'none', ...extra], repo);
+	try {
+		writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1;\n');
+		expect(write().stderr).toContain('needs --reason');
+		expect(write('--reason', 'typo in a comment').code).toBe(0);
+		expect(gate(['read', '--base', 'main'], repo).stdout).toBe(
+			'ready to ship\nnone\nbalanced\ntypo in a comment\n',
+		);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('locks prints the lockfile pathspecs the scope commands exclude', () => {
+	const { code, stdout } = gate(['locks'], os.tmpdir());
+	expect(code).toBe(0);
+	expect(stdout.split('\n')).toContain(':(exclude,glob)**/*-lock.yaml');
+	expect(stdout.split('\n')).toContain(':(exclude,glob)**/go.sum');
 });

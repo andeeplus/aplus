@@ -5,8 +5,9 @@
  * Usage: node --experimental-strip-types run-review.mts --base <ref> --notes <file> --self <model> [--round 1|2|3]
  *        node --experimental-strip-types run-review.mts --base <ref> --notes <file> --harness <h> --model <m> [--round 1|2|3]
  *
- * Run it from inside the repository. `--notes` holds the author's own review: what it found, fixed and left, and in
- * rounds 2 and 3 what was done with each finding of the round before. `--self` is the model the caller runs on. The
+ * Run it from inside the repository. `--notes` holds the issue, spec or request the change answers, the posture, the
+ * design decisions the user settled and where the project's instructions are, and in rounds 2 and 3 where each finding of the
+ * round before was fixed. `--self` is the model the caller runs on. The
  * reviewer is the first `harness:model[@effort]` entry in `APLUS_SECOND_OPINION_REVIEWERS` whose model family differs from
  * it; the variable comes from the environment or the repository's root `.env`. With no such entry, the script writes
  * the prompt to a file, prints its path and exits 2, so the caller can ask for a harness and model. `--harness`
@@ -19,6 +20,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { SKIP_LOCKS } from '../../final-review/scripts/lockfiles.mts';
 
 const USAGE =
 	'Usage: node --experimental-strip-types run-review.mts --base <ref> --notes <file> (--self <model> | --harness <h> --model <m>) [--round 1|2|3]';
@@ -163,19 +165,6 @@ function reviewer(harness: string, spec: string): Reviewer {
 	return { harness, model, effort };
 }
 
-/** Lockfiles of any language: a package manager writes them, so there is nothing to review. */
-const LOCKFILES = [
-	'*.lock',
-	'*.lockb',
-	'*.lockfile',
-	'*-lock.json',
-	'*-lock.yaml',
-	'*-lock.yml',
-	'packages.lock.json',
-	'npm-shrinkwrap.json',
-	'go.sum',
-];
-
 /**
  * @remarks
  * The diff is a file the reviewer reads, so the prompt stays small and the reviewer needs no shell, which not every
@@ -193,7 +182,7 @@ function buildPrompt(review: {
 	const { brief, round, notes, base, diffFile, untracked } = review;
 	const tag = randomUUID().slice(0, 8);
 	const files = untracked.length > 0 ? untracked.map((file) => `- ${file}`).join('\n') : 'None.';
-	return `${brief}\n## This review\n\nRound ${round} of at most 3.\n\nThe author's notes:\n\n<notes-${tag}>\n${notes.trim()}\n</notes-${tag}>\n\nEverything since the merge base with \`${base}\`, committed or not, is the diff in ${diffFile}. Read it first.\n\nNew untracked files, not in the diff; read them:\n\n${files}\n`;
+	return `${brief}\n## This review\n\nRound ${round} of at most 3.\n\nThe notes:\n\n<notes-${tag}>\n${notes.trim()}\n</notes-${tag}>\n\nEverything since the merge base with \`${base}\`, committed or not, is the diff in ${diffFile}. Read it first.\n\nNew untracked files, not in the diff; read them:\n\n${files}\n`;
 }
 
 /**
@@ -229,7 +218,7 @@ if (isMain) {
 	const notes = readFileSync(path.resolve(values.notes), 'utf8');
 	if (!notes.trim()) {
 		throw new Error(
-			`${values.notes} is empty. Write what your own review found, fixed and left before asking for a second one.`,
+			`${values.notes} is empty. Write the issue, spec or request the change answers and where the project's instructions are.`,
 		);
 	}
 
@@ -261,7 +250,6 @@ if (isMain) {
 		);
 	}
 
-	const skipLocks = LOCKFILES.map((name) => `:(exclude,glob)**/${name}`);
 	const diff = git(
 		'-C',
 		root,
@@ -269,9 +257,9 @@ if (isMain) {
 		git('-C', root, 'merge-base', values.base, 'HEAD').trim(),
 		'--',
 		'.',
-		...skipLocks,
+		...SKIP_LOCKS,
 	);
-	const untracked = git('-C', root, 'ls-files', '--others', '--exclude-standard', '--', '.', ...skipLocks)
+	const untracked = git('-C', root, 'ls-files', '--others', '--exclude-standard', '--', '.', ...SKIP_LOCKS)
 		.split('\n')
 		.filter(Boolean);
 	if (!diff && untracked.length === 0) {

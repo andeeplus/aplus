@@ -95,13 +95,13 @@ The skills chain into one flow. Each step names the skill that runs it, and each
 1. **Decide.** [triage](skills/triage/SKILL.md) checks a ticket is real, finds where it lives and recommends bug, misuse or request. [audit](skills/audit/SKILL.md) does the same for a whole area of code.
 2. **Plan.** [define](skills/define/SKILL.md) turns an idea or a ticket into a spec: scope, the code it touches, acceptance scenarios and open decisions. [create-issue](skills/create-issue/SKILL.md) turns the decision or the spec into an issue that stands alone, or an ordered program of them. [gherkin](skills/gherkin/SKILL.md) writes the expected behaviour as scenarios.
 3. **Build.** [debug](skills/debug/SKILL.md) proves a bug's root cause with a failing loop. [testing](skills/testing/SKILL.md) picks the test layer and writes the test that fails first.
-4. **Gate.** [final-review](skills/final-review/SKILL.md) runs the checks, then the reviews the agent judges the change needs: tests, code quality, docs and a [second-opinion](skills/second-opinion/SKILL.md), with one fix round. It ends with `ready to ship` or `not ready`, naming any review it skipped and why, and a later run reuses that verdict while the change is the same.
+4. **Gate.** [final-review](skills/final-review/SKILL.md) runs the checks and a scan for workaround leads, then the reviews the agent judges the change needs: tests, code quality, docs and a [second-opinion](skills/second-opinion/SKILL.md), each briefed from the change, the issue and the project instructions alone, with one fix round. It ends with `ready to ship` only when the change meets code-quality's standard, at a `balanced` or `strict` posture, with no counted `easy` or `rework` finding open, or `not ready`, naming any review it skipped and why and any design decision for the user to make. A later run reuses a `ready to ship` verdict while the change is the same.
 5. **Ship.** [commit-expert](skills/commit-expert/SKILL.md) writes the commits and release note. [create-pr](skills/create-pr/SKILL.md) opens one PR per issue or per track of grouped issues, stacks dependent work, answers reviews and merges when asked.
 6. **Pause.** [handoff](skills/handoff/SKILL.md) writes a note a fresh agent can resume from.
 
 [github](skills/github/SKILL.md) and [atlassian](skills/atlassian/SKILL.md) run the host commands for steps 2 and 5.
 
-[code-quality's design rules](skills/code-quality/SKILL.md#dry-and-etc) guide planning, implementation and review: DRY gives shared knowledge one owner, orthogonality keeps concerns apart where the project already does, and ETC makes the next change easier. Orthogonality is a preference: a review blocks on it only when the user asks. [plain](skills/plain/SKILL.md) writes a brief and a primer when an explanation for both audiences is requested.
+[code-quality's standard](skills/code-quality/references/standards.md) guides planning, implementation and review: eight ordered principles, correctness first. [plain](skills/plain/SKILL.md) writes a brief and a primer when an explanation for both audiences is requested.
 
 ## Skills
 
@@ -124,7 +124,7 @@ The skills chain into one flow. Each step names the skill that runs it, and each
 | [triage](skills/triage/SKILL.md)                                   | Decide what to do with a ticket: is it real, where does it live, bug, misuse or request                                             |
 | [debug](skills/debug/SKILL.md)                                     | Find a bug's root cause with a loop that fails, then fix it behind a regression test                                                |
 | [handoff](skills/handoff/SKILL.md)                                 | Pause work into a note a fresh agent can resume from                                                                                |
-| [code-quality](skills/code-quality/SKILL.md)                       | Strict maintainability check of the current branch's changes; final-review's code-quality reviewer                                  |
+| [code-quality](skills/code-quality/SKILL.md)                       | Strict check of the current branch's changes for correctness, workarounds and maintainability; final-review's code-quality reviewer |
 
 ## Versions
 

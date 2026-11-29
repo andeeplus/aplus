@@ -25,10 +25,12 @@ Use the project's domain terms (`CONTEXT.md` or its equivalent, when present). T
 
 ## Posture
 
-| Posture            | Standard                                                                                                                                                                                                                 | Files                  |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
-| `strict` (default) | Apply [code-quality](../code-quality/SKILL.md) in full. It is written for a branch diff: treat the audited area as the change, and skip its rules about what a single PR adds, such as a file growing past a line limit. | All four               |
-| `balanced`         | Real bugs and structural regressions only. Mention simplifications briefly, and push for a large refactor only when the path is obvious. Skip legibility nits.                                                           | `README.md`, `bugs.md` |
+| Posture            | Standard                                                                                                                                                                     | Files                  |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `strict` (default) | Apply [code-quality](../code-quality/SKILL.md) at the standard's `strict` posture.                                                                                           | All four               |
+| `balanced`         | Apply code-quality at the standard's `balanced` posture. Mention simplifications briefly, and push for a large refactor only when the path is obvious. Skip legibility nits. | `README.md`, `bugs.md` |
+
+code-quality is written for a branch diff: treat the audited area as the change and its workstream, so the standard's scope covers all of it, and skip its rules about what a single PR adds, such as a file growing past a line limit.
 
 ## Files
 
