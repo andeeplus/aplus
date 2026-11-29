@@ -13,8 +13,8 @@
  * and `second-opinion`. `--posture` is `balanced` (the default) or `strict`. `write` stamps a verdict with its posture,
  * and refuses to skip a review without a reason. `read` prints a `ready to ship` stamp's verdict, reviews, posture and
  * reason when the change is the one stamped, and exits 1 otherwise; with `--all`, a stamp that skipped a review does
- * not count, and at `strict`, a `balanced` stamp does not. The stamp lives under the common git dir, shared by every
- * worktree. `scan` prints each added line, outside lockfiles and prose, that matches a workaround pattern, as leads
+ * not count, and at `strict`, a `balanced` stamp does not. The stamp lives under the common git dir, one per branch
+ * shared by every worktree, or one per worktree on a detached HEAD. `scan` prints each added line, outside lockfiles and prose, that matches a workaround pattern, as leads
  * for the quality reviewer; it never decides.
  */
 import { createHash } from 'node:crypto';
@@ -52,7 +52,7 @@ export type Pattern = { name: string; regex: RegExp };
 
 export type AddedLine = { path: string; line: number; text: string };
 
-/** Lockfiles, which a package manager writes; the scan skips them. */
+/** Lockfiles, which a package manager writes; no command counts or scans them. */
 const LOCKFILES = [
 	'*.lock',
 	'*.lockb',
@@ -269,9 +269,10 @@ export function isTestPath(file: string): boolean {
 	);
 }
 
-/** Prose, such as a README or a release note. */
-export function isDocPath(file: string): boolean {
-	return /\.(md|mdx|rst|txt|adoc)$/i.test(file);
+/** Prose: Markdown and similar markup, and license or notice files. `facts` counts a new one as small; `scan` skips it. */
+export function isProsePath(file: string): boolean {
+	const base = path.posix.basename(file.replaceAll('\\', '/'));
+	return /\.(md|mdx|rst|adoc)$/i.test(base) || /^(?:LICEN[CS]E|NOTICE|COPYING|AUTHORS)\b[\w.-]*$/.test(base);
 }
 
 function directory(file: string): string {
@@ -295,7 +296,7 @@ export function blockers(files: DiffFile[]): string[] {
 			if (directory(file.oldPath ?? '') !== directory(file.path))
 				reasons.push(`moved across directories: ${file.oldPath} -> ${file.path}`);
 		} else if (file.status.startsWith('A')) {
-			if (!isTestPath(file.path) && !isDocPath(file.path)) reasons.push(`new source file: ${file.path}`);
+			if (!isTestPath(file.path) && !isProsePath(file.path)) reasons.push(`new source file: ${file.path}`);
 		} else if (!/^[MD]/.test(file.status)) reasons.push(`${file.status} change: ${file.path}`);
 	}
 	return reasons;
@@ -334,6 +335,14 @@ export function countLines(content: Buffer): number {
 	let lines = 0;
 	for (const byte of content) if (byte === 10) lines++;
 	return content[content.length - 1] === 10 ? lines : lines + 1;
+}
+
+/** The branch's name, or, on a detached HEAD, a key for the worktree, so detached worktrees keep separate stamps. */
+function stampKey(cwd: string): string {
+	const branch = git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
+	if (branch !== 'HEAD') return branch;
+	const gitDir = path.resolve(cwd, git(cwd, ['rev-parse', '--git-dir']).trim());
+	return `detached/${createHash('sha256').update(gitDir).digest('hex').slice(0, 16)}`;
 }
 
 /** The stamp file for a branch. A name that would leave the gate directory is refused. */
@@ -436,9 +445,18 @@ export function collect(cwd: string, base: string): { files: DiffFile[]; id: str
 	const mergeBase = git(cwd, ['merge-base', base, 'HEAD']).trim();
 	const root = git(cwd, ['rev-parse', '--show-toplevel']).trim();
 	const diff = (format: string) =>
-		git(cwd, ['diff', '-z', format, '--find-renames', '--no-relative', mergeBase, '--', '.']);
+		git(cwd, ['diff', '-z', format, '--find-renames', '--no-relative', mergeBase, '--', '.', ...SKIP_LOCKS]);
 	const files = withCounts(parseNameStatus(diff('--name-status')), parseNumstat(diff('--numstat')));
-	for (const file of git(cwd, ['ls-files', '-z', '--full-name', '--others', '--exclude-standard', '--', '.'])
+	for (const file of git(cwd, [
+		'ls-files',
+		'-z',
+		'--full-name',
+		'--others',
+		'--exclude-standard',
+		'--',
+		'.',
+		...SKIP_LOCKS,
+	])
 		.split('\0')
 		.filter(Boolean)) {
 		const content = entryContent(path.join(root, file)) ?? Buffer.alloc(0);
@@ -448,12 +466,6 @@ export function collect(cwd: string, base: string): { files: DiffFile[]; id: str
 	const paths = new Set(files.flatMap((file) => (file.oldPath ? [file.path, file.oldPath] : [file.path])));
 	const entries = [...paths].map((file) => ({ path: file, content: entryContent(path.join(root, file)) }));
 	return { files, id: changeId(entries) };
-}
-
-/** Prose, which the scan skips: Markdown and similar markup, and license or notice files. */
-export function isProsePath(file: string): boolean {
-	const base = path.posix.basename(file.replaceAll('\\', '/'));
-	return /\.(md|mdx|rst|adoc)$/i.test(base) || /^(?:LICEN[CS]E|NOTICE|COPYING|AUTHORS)\b[\w.-]*$/.test(base);
 }
 
 /**
@@ -585,8 +597,7 @@ export function run(args: string[], cwd: string): Result {
 			return done(0);
 		}
 
-		const branch = git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).trim();
-		const file = gateFile(path.resolve(cwd, git(cwd, ['rev-parse', '--git-common-dir']).trim()), branch);
+		const file = gateFile(path.resolve(cwd, git(cwd, ['rev-parse', '--git-common-dir']).trim()), stampKey(cwd));
 		if (command === 'read') {
 			const stamp = existsSync(file) ? parseStamp(readFileSync(file, 'utf8')) : undefined;
 			if (stamp?.id !== id) return done(1, 'unstamped\n');

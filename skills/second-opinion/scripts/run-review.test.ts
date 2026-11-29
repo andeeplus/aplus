@@ -92,6 +92,23 @@ test('reads the family from a model id or alias, past any provider prefix', () =
 	]);
 });
 
+test('refuses empty notes without calling a harness', () => {
+	const empty = path.join(root, 'empty.md');
+	writeFileSync(empty, '  \n');
+	const env = Object.fromEntries(
+		Object.entries(process.env).filter(([key]) => !key.startsWith('APLUS_SECOND_OPINION_')),
+	);
+	const result = spawnSync(
+		process.execPath,
+		['--experimental-strip-types', SCRIPT, '--base', 'main', '--notes', empty, '--self', 'opus'],
+		{ cwd: repo, encoding: 'utf8', env: { ...env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } },
+	);
+
+	expect(result.status).not.toBe(0);
+	expect(result.stderr).toContain('is empty. Write the issue, spec or request the change answers');
+	expect(existsSync(log)).toBe(false);
+});
+
 test('refuses a fourth round without calling a harness', () => {
 	const result = run('--self', 'opus', '--round', '4');
 

@@ -240,7 +240,9 @@ test('a diff header path loses the tab after a spaced name and its C quoting', (
 	expect(diffPath('"b/a\\"\u{1F600}.ts"')).toBe('b/a"\u{1F600}.ts');
 });
 
-test('prose is Markdown-like markup and license files, not every text file', () => {
+test('prose is Markdown-like markup and license files, not every text file, for both facts and the scan', () => {
+	expect(blockers([file({ status: 'A', path: 'LICENSE' })])).toEqual([]);
+	expect(blockers([file({ status: 'A', path: 'CMakeLists.txt' })])).toEqual(['new source file: CMakeLists.txt']);
 	for (const file of ['README.md', 'docs/a.mdx', 'LICENSE', 'pkg/NOTICE.txt'])
 		expect(isProsePath(file), file).toBe(true);
 	for (const file of ['CMakeLists.txt', 'requirements.txt', 'src/license.ts'])
@@ -547,6 +549,55 @@ test('a change that deletes a tracked file, or turns a tracked directory into a 
 		expect(run('read').code).toBe(0);
 		writeFileSync(path.join(repo, 'a.ts'), 'export {};\n');
 		expect(run('read').code).toBe(1);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('facts and the stamp leave lockfiles out, as the scope commands do', () => {
+	const { repo } = scanRepo({ 'a.ts': 'export {};\n', 'pkg/pnpm-lock.yaml': 'a: 1\n' });
+	const run = (...args: string[]) => gate([...args, '--base', 'main'], repo);
+	try {
+		writeFileSync(path.join(repo, 'pkg/pnpm-lock.yaml'), 'a: 2\nb: 3\n');
+		writeFileSync(path.join(repo, 'Cargo.lock'), 'x = 1\n');
+		expect(run('facts').stdout).toBe(
+			`files: 0 of at most ${MAX_FILES}\nlines: 0 of at most ${MAX_LINES}\nsmall: yes\n`,
+		);
+		writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1;\n');
+		expect(run('write', '--verdict', 'ready to ship', '--reviews', 'all').code).toBe(0);
+		writeFileSync(path.join(repo, 'pkg/pnpm-lock.yaml'), 'a: 4\n');
+		expect(run('read').code).toBe(0);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('worktrees on a detached HEAD keep separate stamps', () => {
+	const { repo, sh } = scanRepo({ 'a.ts': 'export {};\n' });
+	const other = mkdtempSync(path.join(os.tmpdir(), 'gate-wt-'));
+	rmSync(other, { recursive: true });
+	try {
+		sh('checkout', '-q', '--detach');
+		sh('worktree', 'add', '-q', '--detach', other, 'HEAD');
+		for (const tree of [repo, other]) writeFileSync(path.join(tree, 'a.ts'), 'export const a = 1;\n');
+		const stamp = gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], repo);
+		expect(stamp.code).toBe(0);
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(0);
+		expect(gate(['read', '--base', 'main'], other)).toEqual({ code: 1, stdout: '', stderr: 'unstamped\n' });
+	} finally {
+		rmSync(other, { recursive: true, force: true });
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('scan cuts a long hit to 200 characters', () => {
+	const { repo } = scanRepo({ 'a.ts': 'export {};\n' });
+	try {
+		const line = `// TODO ${'x'.repeat(300)}`;
+		writeFileSync(path.join(repo, 'a.ts'), `export {};\n${line}\n`);
+		expect(gate(['scan', '--base', 'main'], repo).stdout).toContain(
+			`a.ts:2  marker  ${line.slice(0, 200)}\nhits: 1\n`,
+		);
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}
