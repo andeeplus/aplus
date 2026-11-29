@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+### Patch Changes
+
+- 9b8aec8: audit: `new-audit.mts --find` skips files in the audit dir, such as a `.DS_Store`, instead of failing with `ENOTDIR`.
+
 ## 0.2.0
 
 ### Minor Changes
