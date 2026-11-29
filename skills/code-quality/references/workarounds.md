@@ -1,6 +1,6 @@
 # Workarounds
 
-A workaround hides a symptom instead of fixing its cause (principle 3 of [the standard](standards.md)). Judge the intent, not the construct: a timer, retry, catch, cast or ignore comment is a workaround only when it compensates for a defect or hides one, such as an ordering problem, a race, flakiness, a bug elsewhere or an unclear contract. The same construct used as real behaviour is fine, for example:
+A workaround hides a symptom instead of fixing its cause (principle 3 of [the standard](standards.md)). Judge the intent, not the construct: a timer, retry, catch, cast or ignore comment or attribute is a workaround only when it compensates for a defect or hides one, such as an ordering problem, a race, flakiness, a bug elsewhere or an unclear contract. The same construct used as real behaviour is fine, for example:
 
 - debounce or throttle;
 - a deadline on a remote call;
@@ -8,9 +8,9 @@ A workaround hides a symptom instead of fixing its cause (principle 3 of [the st
 - animation or scheduling timing;
 - a catch that turns an error at a boundary into a meaningful result.
 
-For each such construct in the change's [scope](standards.md#scope), decide from the surrounding code whether it masks a defect:
+For each construct or concept below found in the change's [scope](standards.md#scope), decide from the surrounding code whether it masks a defect:
 
-- **It masks one:** `rework`, or `easy` when the fix is local.
+- **It masks one:** `rework`, or `easy` when the fix is local, unless the cause is external, as below.
 - **It is intended behaviour:** no finding.
 - **The intent is not evident:** ask for it to be stated, in a short doc remark naming the requirement, not for the construct to be removed. This is `easy`.
 
@@ -24,7 +24,7 @@ The concepts to check, in any language:
 4. **Private internals.** Parsing or rewriting another tool's or library's private output, internal names or undocumented behaviour. Use its public interface, or ask upstream for one.
 5. **Patched dependencies.** Monkey-patching, overriding or forking a dependency. Fix the cause, upgrade, or report it upstream.
 6. **Test-only paths.** A code path, flag, option or hook that exists only for tests. Test through the public behaviour, or make the dependency a real parameter for every caller.
-7. **Type escapes.** A cast, unchecked conversion or ignore comment that hides a contract. Make the types state what the code relies on.
+7. **Type escapes.** A cast, unchecked conversion, or ignore comment or attribute that hides a contract. Make the types state what the code relies on.
 8. **Compensation.** Code that corrects for a bug elsewhere. Fix the bug where it is.
 9. **Hidden laziness.** Data that does work on access, such as a getter with side effects or magic on read, so copying or inspecting it triggers the work. Make the work an explicit call.
 10. **Excuses in comments.** A comment that excuses a masked defect instead of fixing it. A remark that names a real requirement is the statement of intent asked for above.

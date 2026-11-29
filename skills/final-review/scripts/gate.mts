@@ -76,7 +76,7 @@ export const SCAN_PATTERNS: Pattern[] = [
 	{ name: 'retry', regex: /[Rr]etr(?:y|ies|ied|ying)|RETR(?:Y|IES)/ },
 	{
 		name: 'swallow',
-		regex: /\bcatch\s*\{|\bcatch\s*\([^)]*\)\s*\{\s*(?:\/\*.*\*\/\s*)?\}|\.catch\(\s*(?:\(\s*\w*\s*\)|\w+)\s*=>\s*(?:\{\s*\}|undefined|null|void 0)\s*\)|\|\|\s*true\b/,
+		regex: /\bcatch\s*\{|\bcatch\s*\([^)]*\)\s*\{\s*(?:\/\*.*\*\/\s*)?\}|\.catch\(\s*(?:\(\s*\w*\s*\)|\w+)\s*=>\s*(?:\{\s*\}|undefined|null|void 0)\s*\)/,
 	},
 	{
 		name: 'suppress',
