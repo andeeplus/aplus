@@ -1,22 +1,29 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import {
 	MAX_FILES,
 	MAX_LINES,
+	SCAN_FILE,
+	SCAN_PATTERNS,
+	addedLines,
 	blockers,
 	changeId,
 	countLines,
+	diffPath,
 	gateFile,
 	isFull,
+	isProsePath,
 	run as gate,
 	parseNameStatus,
 	parseNumstat,
 	parseReviews,
 	parseStamp,
 	reusable,
+	scanLines,
+	scanPatterns,
 	withCounts,
 	type DiffFile,
 } from './gate.mts';
@@ -75,20 +82,28 @@ test('reviews parse as all, none or a list in a fixed order, and an unknown name
 	expect(isFull(parseReviews('tests,quality,docs'))).toBe(false);
 });
 
-test('a stamp that skipped a review never answers a run that wants them all', () => {
-	const skipped = parseStamp('id=x\nverdict=ready to ship\nreviews=tests\nreason=typo in an error message\n');
+test('only a ready stamp answers, and never a run that wants every review or a stricter posture than it ran', () => {
+	const skipped = parseStamp(
+		'id=x\nverdict=ready to ship\nreviews=tests\nposture=balanced\nreason=typo in an error message\n',
+	);
 	expect(skipped).toEqual({
 		id: 'x',
 		verdict: 'ready to ship',
 		reviews: ['tests'],
+		posture: 'balanced',
 		reason: 'typo in an error message',
 	});
 	expect(reusable(skipped, 'x')).toBe(true);
 	expect(reusable(skipped, 'x', true)).toBe(false);
+	expect(reusable(skipped, 'x', false, 'strict')).toBe(false);
 	expect(reusable(skipped, 'y')).toBe(false);
-	expect(reusable(parseStamp('id=x\nverdict=ready to ship\nreviews=all\n'), 'x', true)).toBe(true);
-	expect(parseStamp('id=x\nverdict=maybe\nreviews=all\n')).toBeUndefined();
-	expect(parseStamp('id=x\nverdict=ready to ship\nreviews=lint\n')).toBeUndefined();
+	const strict = parseStamp('id=x\nverdict=ready to ship\nreviews=all\nposture=strict\n');
+	expect(reusable(strict, 'x', true, 'strict')).toBe(true);
+	expect(reusable(strict, 'x', true, 'balanced')).toBe(true);
+	expect(reusable(parseStamp('id=x\nverdict=not ready\nreviews=all\nposture=strict\n'), 'x')).toBe(false);
+	expect(parseStamp('id=x\nverdict=maybe\nreviews=all\nposture=strict\n')).toBeUndefined();
+	expect(parseStamp('id=x\nverdict=ready to ship\nreviews=lint\nposture=strict\n')).toBeUndefined();
+	expect(parseStamp('id=x\nverdict=ready to ship\nreviews=all\n')).toBeUndefined();
 });
 
 test('the change id follows the bytes, not the path order', () => {
@@ -131,8 +146,12 @@ test('stamps a verdict with the reviews that ran, keeps it through the commit, a
 		expect(run('read', '--base', 'main').stderr).toContain('unstamped');
 		expect(stamp().stderr).toContain('needs --reason');
 		expect(stamp('--reason', 'one constant').status).toBe(0);
-		expect(run('read', '--base', 'main').stdout).toBe('ready to ship\ntests\none constant\n');
+		expect(run('read', '--base', 'main').stdout).toBe('ready to ship\ntests\nbalanced\none constant\n');
 		expect(run('read', '--base', 'main', '--all').stderr).toContain('run all of them');
+		expect(run('read', '--base', 'main', '--posture', 'strict').stderr).toBe(
+			'stamped at balanced; run the gate at strict\n',
+		);
+		expect(run('read', '--base', 'main', '--posture', 'harsh').stderr).toContain('--posture is balanced or strict');
 
 		sh('add', 'a.ts', 'note.md');
 		sh('commit', '-qm', 'fix');
@@ -142,8 +161,13 @@ test('stamps a verdict with the reviews that ran, keeps it through the commit, a
 		expect(run('read', '--base', 'main').status).toBe(1);
 		expect(run('facts', '--base', 'main').stdout).toContain('small: no\n- new source file: b.ts\n');
 		expect(stamp('--reason', 'agent judged it fine').status).toBe(0);
-		expect(run('write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all').status).toBe(0);
-		expect(run('read', '--base', 'main', '--all').stdout).toBe('ready to ship\nall\n');
+		expect(run('write', '--base', 'main', '--verdict', 'not ready', '--reviews', 'all').status).toBe(0);
+		expect(run('read', '--base', 'main').stderr).toBe('stamped not ready; run the gate\n');
+		const strict = ['--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all', '--posture', 'strict'];
+		expect(run('write', ...strict).status).toBe(0);
+		expect(run('read', '--base', 'main', '--all', '--posture', 'strict').stdout).toBe(
+			'ready to ship\nall\nstrict\n',
+		);
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}
@@ -166,6 +190,271 @@ test('the command line prints the result and sets the exit code', () => {
 		});
 		expect(result.status).toBe(1);
 		expect(result.stderr).toBe('unstamped\n');
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('parses the added lines of a zero-context diff, numbered as in the new file, and skips a deleted file', () => {
+	const diff = [
+		'diff --git a/src/a.ts b/src/a.ts',
+		'--- a/src/a.ts',
+		'+++ b/src/a.ts',
+		'@@ -3 +3,2 @@ export function a() {',
+		'-\told();',
+		'+\tnew();',
+		'++++ starts with pluses',
+		'@@ -10,0 +12,3 @@',
+		'+tail',
+		' context',
+		'+after context',
+		'diff --git a/gone.ts b/gone.ts',
+		'--- a/gone.ts',
+		'+++ /dev/null',
+		'@@ -1 +0,0 @@',
+		'-x',
+	].join('\n');
+	expect(addedLines(diff)).toEqual([
+		{ path: 'src/a.ts', line: 3, text: '\tnew();' },
+		{ path: 'src/a.ts', line: 4, text: '+++ starts with pluses' },
+		{ path: 'src/a.ts', line: 12, text: 'tail' },
+		{ path: 'src/a.ts', line: 14, text: 'after context' },
+	]);
+});
+
+test('a diff header path loses the tab after a spaced name and its C quoting', () => {
+	expect(diffPath('b/sub dir/a file.ts\t')).toBe('b/sub dir/a file.ts');
+	expect(diffPath('"b/we\\"ird\\\\name\\t.ts"')).toBe('b/we"ird\\name\t.ts');
+	expect(diffPath('"b/caf\\303\\251.ts"')).toBe('b/café.ts');
+	expect(diffPath('"b/a\\"\u{1F600}.ts"')).toBe('b/a"\u{1F600}.ts');
+});
+
+test('prose is Markdown-like markup and license files, not every text file', () => {
+	for (const file of ['README.md', 'docs/a.mdx', 'LICENSE', 'pkg/NOTICE.txt'])
+		expect(isProsePath(file), file).toBe(true);
+	for (const file of ['CMakeLists.txt', 'requirements.txt', 'src/license.ts'])
+		expect(isProsePath(file), file).toBe(false);
+});
+
+test('the default patterns catch workarounds across languages and leave plain code alone', () => {
+	const hits = (text: string) =>
+		scanLines([{ path: 'f', line: 1, text }], SCAN_PATTERNS).flatMap(({ names }) => names);
+	const cases: [string, string][] = [
+		['await new Promise((r) => setTimeout(r, 50));', 'sleep'],
+		['time.sleep(0.2)', 'sleep'],
+		['Thread.sleep(100);', 'sleep'],
+		['time.Sleep(10 * time.Millisecond)', 'sleep'],
+		['std::this_thread::sleep_for(10ms);', 'sleep'],
+		['delay(100)', 'sleep'],
+		['queueMicrotask(flush);', 'sleep'],
+		['sleep 2', 'sleep'],
+		["test('loads', { timeout: 30_000 }, run);", 'timeout'],
+		['ctx, cancel := context.WithTimeout(ctx, time.Second)', 'timeout'],
+		['for attempt in range(MAX_RETRIES):', 'retry'],
+		['} catch {}', 'swallow'],
+		['} catch {', 'swallow'],
+		['} catch (error) { }', 'swallow'],
+		['} catch (e) { /* ignore */ }', 'swallow'],
+		['load().catch(() => {});', 'swallow'],
+		['except Exception: pass', 'swallow'],
+		['    pass', 'swallow'],
+		['with contextlib.suppress(FileNotFoundError):', 'swallow'],
+		['value = parse(x) rescue nil', 'swallow'],
+		['rm -rf build || true', 'swallow'],
+		['_ = err', 'swallow'],
+		['let _ = sender.send(event);', 'swallow'],
+		['x = f()  # type: ignore[arg-type]', 'suppress'],
+		['// @ts-expect-error', 'suppress'],
+		['//nolint:errcheck', 'suppress'],
+		['int x = f(); // NOLINT', 'suppress'],
+		['#[allow(dead_code)]', 'suppress'],
+		['@SuppressWarnings("unchecked")', 'suppress'],
+		['@SuppressLint("NewApi")', 'suppress'],
+		['// eslint-disable-next-line no-console', 'suppress'],
+		['// oxlint-disable-next-line', 'suppress'],
+		['# pragma: no cover', 'suppress'],
+		['const config = raw as any;', 'type-escape'],
+		['const store = value as unknown as Store;', 'type-escape'],
+		['function f(input: any) {', 'type-escape'],
+		['const map: Record<string, any> = {};', 'type-escape'],
+		['def f(value: Any) -> None:', 'type-escape'],
+		['let view = cell as! Cell', 'type-escape'],
+		['func f(v interface{}) {', 'type-escape'],
+		['unsafe { ptr.read() }', 'type-escape'],
+		['monkeypatch.setattr(module, "now", fake)', 'patch'],
+		['@patch("app.clock.now")', 'patch'],
+		['  "overrides": {', 'patch'],
+		['replace example.com/lib => ../lib', 'patch'],
+		['[patch.crates-io]', 'patch'],
+		['Array.prototype.last = function () {};', 'patch'],
+		['globalThis.fetch = fakeFetch;', 'patch'],
+		["Object.defineProperty(config, 'paths', { get: resolve });", 'accessor'],
+		['get outDir(): string {', 'accessor'],
+		['@cached_property', 'accessor'],
+		['val client by lazy { connect() }', 'accessor'],
+		['.timeout(5000)', 'timeout'],
+		['load().catch(() => undefined);', 'swallow'],
+		['except:', 'swallow'],
+		['import os  # noqa: F401', 'suppress'],
+		['let n: u32 = std::mem::transmute(bytes);', 'type-escape'],
+		['// TODO: remove once upstream fixes it', 'marker'],
+		['# workaround for a race in the watcher', 'marker'],
+		['// WORKAROUND: see upstream', 'marker'],
+	];
+	for (const [text, name] of cases) expect(hits(text), text).toContain(name);
+	for (const text of [
+		'const total = items.reduce((sum, item) => sum + item.price, 0);',
+		'return { company: anyone };',
+		'def describe(self):',
+		'if err != nil { return err }',
+		'} catch (error) {',
+		'if (globalThis.fetch === undefined) return;',
+	]) {
+		expect(hits(text), text).toEqual([]);
+	}
+});
+
+test('a scan file adds, replaces and drops patterns by name, and a bad line fails with its line number', () => {
+	const patterns = scanPatterns(
+		'# project scan\n\nraw-sql = /\\bquery\\(`/\nretry = /\\bbackoff\\b/i\nmarker =\n',
+		SCAN_PATTERNS,
+	);
+	const names = patterns.map(({ name }) => name);
+	expect(names).toContain('raw-sql');
+	expect(names).not.toContain('marker');
+	expect(names.indexOf('retry')).toBe(SCAN_PATTERNS.findIndex(({ name }) => name === 'retry'));
+	const hits = (text: string) => scanLines([{ path: 'f', line: 1, text }], patterns).flatMap(({ names }) => names);
+	expect(hits('db.query(`select 1`)')).toEqual(['raw-sql']);
+	expect(hits('await Backoff(attempt)')).toEqual(['retry']);
+	expect(hits('retry(task)')).toEqual([]);
+	expect(hits('// TODO later')).toEqual([]);
+	expect(() => scanPatterns('a\nnot a pattern')).toThrow(`${SCAN_FILE}:1: expected "name = regex"`);
+	expect(() => scanPatterns('broken = (')).toThrow(`${SCAN_FILE}:1:`);
+	expect(() => scanPatterns('\ntick = /setTimeout/g')).toThrow(`${SCAN_FILE}:2: the g and y flags`);
+	expect(() => scanPatterns('tick = /setTimeout/y')).toThrow(`${SCAN_FILE}:1: the g and y flags`);
+	const plain = scanPatterns('plain = query\\(', []);
+	expect(scanLines([{ path: 'f', line: 1, text: 'db.query(1)' }], plain)).toHaveLength(1);
+});
+
+/** A repository on `main` with `files` committed, then checked out on a new branch. */
+function scanRepo(files: Record<string, string>): { repo: string; sh: (...args: string[]) => void } {
+	const repo = mkdtempSync(path.join(os.tmpdir(), 'gate-'));
+	const sh = (...args: string[]) => {
+		execFileSync('git', args, { cwd: repo });
+	};
+	sh('init', '-q', '-b', 'main');
+	sh('config', 'user.email', 'a@b.c');
+	sh('config', 'user.name', 't');
+	for (const [file, content] of Object.entries(files)) {
+		mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+		writeFileSync(path.join(repo, file), content);
+	}
+	sh('add', '.');
+	sh('commit', '-qm', 'init');
+	sh('checkout', '-q', '-b', 'fix/thing');
+	return { repo, sh };
+}
+
+test('scan prints committed, uncommitted and untracked workarounds as file:line, and skips lockfiles, prose, binaries and links', () => {
+	const { repo, sh } = scanRepo({ 'a.py': 'def a():\n    return 1\n', 'pkg/pnpm-lock.yaml': 'a: 1\n' });
+	try {
+		writeFileSync(path.join(repo, 'a.py'), 'def a():\n    retry(1)\n    return 1\n');
+		sh('commit', '-qam', 'committed');
+		writeFileSync(path.join(repo, 'a.py'), 'def a():\n    retry(1)\n    time.sleep(1)  # TODO\n    return 1\n');
+		writeFileSync(path.join(repo, 'pkg/pnpm-lock.yaml'), 'retry: 1\n');
+		writeFileSync(path.join(repo, 'Cargo.lock'), 'retry = 1\n');
+		writeFileSync(path.join(repo, 'b.go'), 'package b\n\nfunc b(v interface{}) {}');
+		writeFileSync(path.join(repo, 'notes.md'), 'A workaround, with a retry.\n');
+		writeFileSync(path.join(repo, 'blob.bin'), Buffer.from([0, 1, 2, 0x72, 0x65, 0x74, 0x72, 0x79]));
+		mkdirSync(path.join(repo, 'dir'));
+		symlinkSync('dir', path.join(repo, 'dir-link'));
+		symlinkSync('a.py', path.join(repo, 'file-link'));
+		const { code, stdout } = gate(['scan', '--base', 'main'], repo);
+		expect(code).toBe(0);
+		expect(stdout).toBe(
+			[
+				'patterns: sleep, timeout, retry, swallow, suppress, type-escape, patch, accessor, marker',
+				'a.py:2  retry  retry(1)',
+				'a.py:3  sleep,marker  time.sleep(1)  # TODO',
+				'b.go:3  type-escape  func b(v interface{}) {}',
+				'hits: 3',
+				'',
+			].join('\n'),
+		);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test("scan diffs and reads the project's scan file at the merge base, and notes an edit the change makes to it", () => {
+	const { repo, sh } = scanRepo({ 'a.ts': 'export {};\n', [SCAN_FILE]: 'marker =\n' });
+	const scan = () => gate(['scan', '--base', 'main'], repo).stdout;
+	const header = `patterns: sleep, timeout, retry, swallow, suppress, type-escape, patch, accessor (with ${SCAN_FILE})`;
+	try {
+		sh('checkout', '-q', 'main');
+		writeFileSync(path.join(repo, SCAN_FILE), 'sleep =\n');
+		writeFileSync(path.join(repo, 'later.ts'), '// HACK\n');
+		sh('add', '.');
+		sh('commit', '-qm', 'base moves on');
+		sh('checkout', '-q', 'fix/thing');
+		writeFileSync(path.join(repo, 'a.ts'), 'export {};\n// TODO\nretry(1);\n');
+		expect(scan()).toBe([header, 'a.ts:3  retry  retry(1);', 'hits: 1', ''].join('\n'));
+		writeFileSync(path.join(repo, SCAN_FILE), 'retry =\n');
+		expect(scan()).toBe(
+			[
+				header,
+				`note: the change edits ${SCAN_FILE}; the scan uses the merge base's copy`,
+				'a.ts:3  retry  retry(1);',
+				'hits: 1',
+				'',
+			].join('\n'),
+		);
+		rmSync(path.join(repo, SCAN_FILE));
+		expect(scan()).toContain(`note: the change edits ${SCAN_FILE}`);
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('scan fails on a bad scan file at the base, and ignores diff settings that change the headers', () => {
+	const { repo, sh } = scanRepo({ 'a.ts': 'export {};\n', [SCAN_FILE]: 'not a pattern\n' });
+	try {
+		writeFileSync(path.join(repo, 'a.ts'), 'export {};\n// TODO\n');
+		expect(gate(['scan', '--base', 'main'], repo)).toEqual({
+			code: 1,
+			stdout: '',
+			stderr: `[error] ${SCAN_FILE}:1: expected "name = regex"\n`,
+		});
+		writeFileSync(path.join(repo, SCAN_FILE), '');
+		sh('commit', '-qam', 'empty scan file');
+		sh('branch', '-f', 'main');
+		sh('config', 'diff.mnemonicPrefix', 'true');
+		sh('config', 'diff.noprefix', 'true');
+		sh('config', 'diff.external', 'false');
+		writeFileSync(path.join(repo, 'a.ts'), 'export {};\n// TODO\n// HACK\n');
+		expect(gate(['scan', '--base', 'main'], repo).stdout).toContain('a.ts:3  marker  // HACK\n');
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+	}
+});
+
+test('scan covers the current directory, with paths from the repository root', () => {
+	const { repo } = scanRepo({ 'pkg/a.ts': 'export {};\n', 'other.ts': 'export {};\n' });
+	try {
+		writeFileSync(path.join(repo, 'pkg/a.ts'), 'export {};\n// TODO\n');
+		writeFileSync(path.join(repo, 'pkg/b.ts'), '// HACK\n');
+		writeFileSync(path.join(repo, 'other.ts'), '// FIXME\n');
+		writeFileSync(path.join(repo, 'other-new.ts'), '// XXX\n');
+		execFileSync('git', ['config', 'diff.relative', 'true'], { cwd: repo });
+		expect(gate(['scan', '--base', 'main'], path.join(repo, 'pkg')).stdout).toBe(
+			[
+				'patterns: sleep, timeout, retry, swallow, suppress, type-escape, patch, accessor, marker',
+				'pkg/a.ts:2  marker  // TODO',
+				'pkg/b.ts:1  marker  // HACK',
+				'hits: 2',
+				'',
+			].join('\n'),
+		);
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}
