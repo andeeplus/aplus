@@ -243,77 +243,47 @@ test('prose is Markdown-like markup and license files, not every text file, for 
 		expect(isProsePath(file), file).toBe(false);
 });
 
-test('the default patterns catch workarounds across languages and leave plain code alone', () => {
+test('the default patterns catch TypeScript and JavaScript workarounds and leave plain code alone', () => {
 	const hits = (text: string) =>
 		scanLines([{ path: 'f', line: 1, text }], SCAN_PATTERNS).flatMap(({ names }) => names);
 	const cases: [string, string][] = [
 		['await new Promise((r) => setTimeout(r, 50));', 'sleep'],
-		['time.sleep(0.2)', 'sleep'],
-		['Thread.sleep(100);', 'sleep'],
-		['time.Sleep(10 * time.Millisecond)', 'sleep'],
-		['std::this_thread::sleep_for(10ms);', 'sleep'],
-		['delay(100)', 'sleep'],
+		['const timer = setInterval(poll, 20);', 'sleep'],
 		['queueMicrotask(flush);', 'sleep'],
-		['sleep 2', 'sleep'],
+		['await sleep(100);', 'sleep'],
 		["test('loads', { timeout: 30_000 }, run);", 'timeout'],
-		['ctx, cancel := context.WithTimeout(ctx, time.Second)', 'timeout'],
-		['for attempt in range(MAX_RETRIES):', 'retry'],
+		['const signal = AbortSignal.timeout(5000);', 'timeout'],
+		['.timeout(5000)', 'timeout'],
+		['for (let retries = 0; retries < 3; retries++) {', 'retry'],
 		['} catch {}', 'swallow'],
 		['} catch {', 'swallow'],
 		['} catch (error) { }', 'swallow'],
 		['} catch (e) { /* ignore */ }', 'swallow'],
 		['load().catch(() => {});', 'swallow'],
-		['except Exception: pass', 'swallow'],
-		['    pass', 'swallow'],
-		['with contextlib.suppress(FileNotFoundError):', 'swallow'],
-		['value = parse(x) rescue nil', 'swallow'],
-		['rm -rf build || true', 'swallow'],
-		['_ = err', 'swallow'],
-		['let _ = sender.send(event);', 'swallow'],
-		['x = f()  # type: ignore[arg-type]', 'suppress'],
+		['load().catch(() => undefined);', 'swallow'],
+		['"build": "tsc || true"', 'swallow'],
 		['// @ts-expect-error', 'suppress'],
-		['//nolint:errcheck', 'suppress'],
-		['int x = f(); // NOLINT', 'suppress'],
-		['#[allow(dead_code)]', 'suppress'],
-		['@SuppressWarnings("unchecked")', 'suppress'],
-		['@SuppressLint("NewApi")', 'suppress'],
+		['// @ts-ignore', 'suppress'],
 		['// eslint-disable-next-line no-console', 'suppress'],
 		['// oxlint-disable-next-line', 'suppress'],
-		['# pragma: no cover', 'suppress'],
+		['/* istanbul ignore next */', 'suppress'],
 		['const config = raw as any;', 'type-escape'],
 		['const store = value as unknown as Store;', 'type-escape'],
 		['function f(input: any) {', 'type-escape'],
 		['const map: Record<string, any> = {};', 'type-escape'],
-		['def f(value: Any) -> None:', 'type-escape'],
-		['let view = cell as! Cell', 'type-escape'],
-		['func f(v interface{}) {', 'type-escape'],
-		['unsafe { ptr.read() }', 'type-escape'],
-		['monkeypatch.setattr(module, "now", fake)', 'patch'],
-		['@patch("app.clock.now")', 'patch'],
-		['  "overrides": {', 'patch'],
-		['replace example.com/lib => ../lib', 'patch'],
-		['[patch.crates-io]', 'patch'],
 		['Array.prototype.last = function () {};', 'patch'],
 		['globalThis.fetch = fakeFetch;', 'patch'],
+		['  "overrides": {', 'patch'],
 		["Object.defineProperty(config, 'paths', { get: resolve });", 'accessor'],
 		['get outDir(): string {', 'accessor'],
-		['@cached_property', 'accessor'],
-		['val client by lazy { connect() }', 'accessor'],
-		['.timeout(5000)', 'timeout'],
-		['load().catch(() => undefined);', 'swallow'],
-		['except:', 'swallow'],
-		['import os  # noqa: F401', 'suppress'],
-		['let n: u32 = std::mem::transmute(bytes);', 'type-escape'],
 		['// TODO: remove once upstream fixes it', 'marker'],
-		['# workaround for a race in the watcher', 'marker'],
+		['// workaround for a race in the watcher', 'marker'],
 		['// WORKAROUND: see upstream', 'marker'],
 	];
 	for (const [text, name] of cases) expect(hits(text), text).toContain(name);
 	for (const text of [
 		'const total = items.reduce((sum, item) => sum + item.price, 0);',
 		'return { company: anyone };',
-		'def describe(self):',
-		'if err != nil { return err }',
 		'} catch (error) {',
 		'if (globalThis.fetch === undefined) return;',
 	]) {
@@ -370,28 +340,34 @@ function scanRepo(files: Record<string, string>): { repo: string; sh: (...args: 
 }
 
 test('scan prints committed, uncommitted and untracked workarounds as file:line, and skips lockfiles, prose, binaries and links', () => {
-	const { repo, sh } = scanRepo({ 'a.py': 'def a():\n    return 1\n', 'pkg/pnpm-lock.yaml': 'a: 1\n' });
+	const { repo, sh } = scanRepo({
+		'a.ts': 'export function a() {\n\treturn 1;\n}\n',
+		'pkg/pnpm-lock.yaml': 'a: 1\n',
+	});
 	try {
-		writeFileSync(path.join(repo, 'a.py'), 'def a():\n    retry(1)\n    return 1\n');
+		writeFileSync(path.join(repo, 'a.ts'), 'export function a() {\n\tretry(1);\n\treturn 1;\n}\n');
 		sh('commit', '-qam', 'committed');
-		writeFileSync(path.join(repo, 'a.py'), 'def a():\n    retry(1)\n    time.sleep(1)  # TODO\n    return 1\n');
+		writeFileSync(
+			path.join(repo, 'a.ts'),
+			'export function a() {\n\tretry(1);\n\tsetTimeout(a, 1); // TODO\n\treturn 1;\n}\n',
+		);
 		writeFileSync(path.join(repo, 'pkg/pnpm-lock.yaml'), 'retry: 1\n');
 		writeFileSync(path.join(repo, 'Cargo.lock'), 'retry = 1\n');
-		writeFileSync(path.join(repo, 'b.go'), 'package b\n\nfunc b(v interface{}) {}');
+		writeFileSync(path.join(repo, 'b.ts'), 'export {};\n\nexport const b = (v: any) => v;');
 		writeFileSync(path.join(repo, 'notes.md'), 'A workaround, with a retry.\n');
 		writeFileSync(path.join(repo, 'LICENSE'), 'No warranty; retry at your own risk.\n');
 		writeFileSync(path.join(repo, 'blob.bin'), Buffer.from([0, 1, 2, 0x72, 0x65, 0x74, 0x72, 0x79]));
 		mkdirSync(path.join(repo, 'dir'));
 		symlinkSync('dir', path.join(repo, 'dir-link'));
-		symlinkSync('a.py', path.join(repo, 'file-link'));
+		symlinkSync('a.ts', path.join(repo, 'file-link'));
 		const { code, stdout } = gate(['scan', '--base', 'main'], repo);
 		expect(code).toBe(0);
 		expect(stdout).toBe(
 			[
 				header(),
-				'a.py:2  retry  retry(1)',
-				'a.py:3  sleep,marker  time.sleep(1)  # TODO',
-				'b.go:3  type-escape  func b(v interface{}) {}',
+				'a.ts:2  retry  retry(1);',
+				'a.ts:3  sleep,marker  setTimeout(a, 1); // TODO',
+				'b.ts:3  type-escape  export const b = (v: any) => v;',
 				'hits: 3',
 				'',
 			].join('\n'),

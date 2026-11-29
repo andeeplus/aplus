@@ -56,7 +56,8 @@ export type Pattern = { name: string; regex: RegExp };
 export type AddedLine = { path: string; line: number; text: string };
 
 /**
- * The default scan, one pattern per kind of workaround, across languages.
+ * The default scan, one pattern per kind of workaround, for TypeScript and JavaScript. A project in another language
+ * adds its own patterns in its scan file.
  *
  * @remarks
  * A pattern errs toward a false hit: the scan feeds a reviewer, who dismisses a hit that is not a workaround. Each
@@ -66,32 +67,32 @@ export type AddedLine = { path: string; line: number; text: string };
 export const SCAN_PATTERNS: Pattern[] = [
 	{
 		name: 'sleep',
-		regex: /\b(?:u|nano)?[Ss]leep(?:_for|_until)?\s*\(|\bsleep\s+\d|\bdelay\s*\(\s*\d|\b(?:setTimeout|setInterval|setImmediate|queueMicrotask|requestAnimationFrame|waitForTimeout|Task\.Delay|process\.nextTick)\s*\(/,
+		regex: /\b(?:setTimeout|setInterval|setImmediate|queueMicrotask|requestAnimationFrame|waitForTimeout)\s*\(|\bprocess\.nextTick\s*\(|\b(?:sleep|delay|wait)\s*\(\s*\d/,
 	},
 	{
 		name: 'timeout',
-		regex: /(?:[Tt]imeout|TIMEOUT|[Dd]eadline|DEADLINE)\w*["']?\s*[:=]\s*\d|\.timeout\s*\(\s*\d|\bWith(?:Timeout|Deadline)\s*\(/,
+		regex: /(?:[Tt]imeout|TIMEOUT|[Dd]eadline|DEADLINE)\w*["']?\s*[:=]\s*\d|\.timeout\s*\(\s*\d|\bAbortSignal\.timeout\s*\(/,
 	},
 	{ name: 'retry', regex: /[Rr]etr(?:y|ies|ied|ying)|RETR(?:Y|IES)/ },
 	{
 		name: 'swallow',
-		regex: /\bcatch\s*\{|\bcatch\s*\([^)]*\)\s*\{\s*(?:\/\*.*\*\/\s*)?\}|\.catch\(\s*(?:\(\s*\w*\s*\)|\w+)\s*=>\s*(?:\{\s*\}|undefined|null)\s*\)|\bexcept\b[^:]*:\s*(?:pass|\.\.\.)\s*$|^\s*except\s*:|^\s*pass\s*$|\bsuppress\(\s*\w*(?:Exception|Error)|\brescue\s+nil\b|\|\|\s*true\b|\b_\s*=\s*err\b|\blet\s+_\s*=/,
+		regex: /\bcatch\s*\{|\bcatch\s*\([^)]*\)\s*\{\s*(?:\/\*.*\*\/\s*)?\}|\.catch\(\s*(?:\(\s*\w*\s*\)|\w+)\s*=>\s*(?:\{\s*\}|undefined|null|void 0)\s*\)|\|\|\s*true\b/,
 	},
 	{
 		name: 'suppress',
-		regex: /@ts-(?:ignore|nocheck|expect-error)|#\s*type:\s*ignore|#\s*(?:noqa|nosec|pyright:\s*ignore|pylint:\s*disable|pragma:\s*no\s+cover)|\/\/\s*(?:nolint|ignore:)|NOLINT|#!?\[allow\(|@Suppress\w*|\b(?:eslint|oxlint|stylelint|swiftlint)[-:]disable|\b(?:biome|deno-lint)-ignore|rubocop:disable|shellcheck\s+disable|@phpstan-ignore|phpcs:ignore|\b(?:istanbul|c8|v8)\s+ignore|#pragma\s+warning\s+disable|NOSONAR/,
+		regex: /@ts-(?:ignore|nocheck|expect-error)|\b(?:eslint|oxlint|stylelint)-disable|\b(?:biome|deno-lint)-ignore|\b(?:istanbul|c8|v8)\s+ignore/,
 	},
 	{
 		name: 'type-escape',
-		regex: /\bas\s+any\b|\bas\s+unknown\s+as\b|:\s*any(?:\[\])?\s*(?:[;,)=|>\]}]|$)|[<,]\s*any\s*>|:\s*Any\b|\bas!|\binterface\s*\{\s*\}|\bunsafe\b|\btransmute\b|\breinterpret_cast\b|\b(?:typing\.)?cast\(/,
+		regex: /\bas\s+any\b|\bas\s+unknown\s+as\b|:\s*any(?:\[\])?\s*(?:[;,)=|>\]}]|$)|[<,]\s*any\s*>/,
 	},
 	{
 		name: 'patch',
-		regex: /[Mm]onkey.?[Pp]atch|\.prototype\.\w+\s*=|__proto__|\b(?:globalThis|window|global)\.\w+\s*=(?!=)|\bsetattr\(|\bmock\.patch\b|@patch\(|patchedDependencies|patch-package|"(?:overrides|resolutions)"\s*:|^\s*replace\s+\S+.*=>|^\s*\[patch\./,
+		regex: /[Mm]onkey.?[Pp]atch|\.prototype\.\w+\s*=|__proto__|\b(?:globalThis|window|global)\.\w+\s*=(?!=)|patchedDependencies|patch-package|"(?:overrides|resolutions)"\s*:/,
 	},
 	{
 		name: 'accessor',
-		regex: /\bObject\.defineProperty\(|\bnew\s+Proxy\(|\bget\s+\w+\s*\(\s*\)\s*(?::[^{]*)?\{|@(?:cached_)?property\b|\bby\s+lazy\b|\bLazy<|__getattr__|\bmethod_missing\b|\b__get\s*\(/,
+		regex: /\bObject\.defineProperty\(|\bnew\s+Proxy\(|\bget\s+\w+\s*\(\s*\)\s*(?::[^{]*)?\{/,
 	},
 	{ name: 'marker', regex: /\b(?:TODO|FIXME|HACK|XXX)\b|\b[Ww]ork[- ]?[Aa]round|\bWORK[- ]?AROUND/ },
 ];
