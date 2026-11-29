@@ -1,6 +1,6 @@
 ---
 name: code-quality
-description: Run an extremely strict review of a change against an ordered engineering standard, correctness first and no workarounds, and for giant files and spaghetti-condition growth. Use for a strict code quality review, a deep code quality audit, a harsh maintainability review, or a workaround check.
+description: Run an extremely strict review of a change against an ordered engineering standard, correctness first and no workarounds, that also catches giant files and spaghetti-condition growth. Use for a strict code quality review, a deep code quality audit, a harsh maintainability review, or a workaround check.
 disable-model-invocation: true
 license: MIT (see LICENSE)
 metadata:
@@ -11,7 +11,7 @@ metadata:
 
 # Code quality
 
-Use this skill for an unusually strict review against [the standard](references/standards.md): correctness first, then design, implementation quality, maintainability, abstraction quality, and codebase health.
+Use this skill for an unusually strict review against [the standard](references/standards.md): correctness first, then design, implementation quality, maintainability, abstraction quality, and codebase health. The standard's scope and posture bound everything below, the Core Prompt included: code the change does not add or rewrite is out of scope, noted once at most, and never a blocker.
 
 Above all, this skill should push the reviewer to be **ambitious** about code structure. Do not merely identify local cleanup opportunities. Actively search for "code judo" moves: restructurings that preserve behavior while making the implementation dramatically simpler, smaller, more direct, and more elegant.
 
@@ -29,7 +29,7 @@ Start from this baseline:
 
 ### The standard
 
-Review what the change adds or rewrites against these eight principles, top to bottom; an earlier one wins a conflict. [references/standards.md](references/standards.md) defines each, how to recognise a violation, and its usual class, and sets the scope and the posture, `strict` unless the caller sets `balanced`. Scope and posture bound every rule below: restructuring code the change does not add or rewrite is a suggestion, never a blocker.
+Review against these eight principles, top to bottom; an earlier one wins a conflict. [references/standards.md](references/standards.md) defines each, how to recognise a violation, and its usual class, and sets the scope and the posture, `strict` unless the caller sets `balanced`.
 
 1. **Correctness first:** right in every case it claims to handle.
 2. **Long-term vision:** the design that stays right as the system grows.

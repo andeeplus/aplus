@@ -1,6 +1,6 @@
 # Workarounds
 
-A workaround hides a symptom instead of fixing its cause (principle 3 of [the standard](standards.md)). Each item below, in what the change adds or rewrites, is `rework`, unless its cause lives outside the code under review, such as a platform, runtime or third-party limit. Then the finding cites that cause, such as an upstream issue, a doc or a version, and checks that the workaround is the smallest one and lives in one place.
+A workaround hides a symptom instead of fixing its cause (principle 3 of [the standard](standards.md)). Each item below, in what the change adds or rewrites, is `rework`, unless its cause lives outside the code under review, such as a platform, runtime or third-party limit. When the code cites that cause, such as an upstream issue, a doc or a version, and the workaround is the smallest one and lives in one place, it is not a finding; when either is missing, it is `easy`.
 
 Check each by concept, in any language:
 

@@ -4,8 +4,9 @@ Eight principles, in the order a reviewer applies them: an earlier one wins when
 
 ## Scope
 
-The standard applies to what the change adds or rewrites.
+The standard applies to what the change adds or rewrites: the lines it changes and what they now do.
 
+- A regression the change causes in existing code, such as a caller it breaks, is in scope.
 - Existing code that the change only touches, calls or sits next to is not a finding, even where it falls short of the standard.
 - New code follows the project's conventions and the code around it. The principles shape the new code; they never ask the change to bring existing code up to them.
 - Bringing an area up to the standard is an [audit](../../audit/SKILL.md)'s work. A review may note such an area once, as context, and the note never blocks.
@@ -14,17 +15,17 @@ The standard applies to what the change adds or rewrites.
 
 The caller sets the posture; each skill that applies the standard names its default.
 
-| Posture    | Applies                                                                                                                                                                |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `balanced` | Principles 1, 3 and 4. Principles 2 and 5 to 8 only where the change adds a module or a contract, and then as `nit`, unless the change makes the design clearly worse. |
-| `strict`   | Principles 1 to 8 in full.                                                                                                                                             |
+| Posture    | Applies                                                                                                                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `balanced` | Principles 1, 3 and 4. Principles 2 and 5 to 8 only where the change adds a module or a contract, and then as `nit`, unless the change makes the design clearly worse, such as by coupling concerns the code keeps apart. |
+| `strict`   | Principles 1 to 8 in full.                                                                                                                                                                                                |
 
 ## 1. Correctness first
 
 The change is right in every case it claims to handle, not only in the common path, and right matters more than delivery speed, convenience, or matching a popular tool.
 
 - **Violation:** a fix that is mostly right, or right only in the common path; a known compromise copied from an established tool without asking whether it fits here.
-- **Class:** `rework`.
+- **Class:** `rework`; `easy` when the fix is local and quick.
 
 ## 2. Long-term vision
 
@@ -38,7 +39,7 @@ Prefer the design that stays right as the system grows, even when it costs more 
 Fix the cause in the layer that owns it.
 
 - **Violation:** any item of the [workaround checklist](workarounds.md).
-- **Class:** `rework`, unless the checklist's external-cause exception applies.
+- **Class:** `rework`, or `easy` when the fix is local and quick, unless the checklist's external-cause exception applies.
 
 ## 4. No unneeded complexity
 
@@ -83,4 +84,4 @@ One concern per unit: changing one aspect needs no change in unrelated places. T
 It is a preference that grows with the code: new code keeps concerns apart, and a change never couples concerns the code already keeps apart. Untangling an area that already mixes them is its own change, not part of an unrelated one.
 
 - **Violation:** a change that makes one concern require edits in another; two owners of one piece of state; a component that finds another at runtime to coordinate with it.
-- **Class:** `rework` when it shapes the design; otherwise `nit`.
+- **Class:** `rework` when the change couples concerns the code already keeps apart, or gives one piece of state two owners; otherwise `nit`.

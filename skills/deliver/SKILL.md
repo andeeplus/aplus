@@ -53,7 +53,7 @@ node --experimental-strip-types <this skill's folder>/scripts/remove-worktree.mt
     - A bug: its [Gherkin scenario](../gherkin/SKILL.md#a-bugs-scenario), in the PR body when the ticket has none, then [debug](../debug/SKILL.md).
     - A task: for each acceptance scenario, a test that fails first ([testing](../testing/SKILL.md)), then the code that makes it pass.
     - A refactor: the existing tests stay green; add one first where none covers the behaviour.
-7. **Gate.** Run [final-review](../final-review/SKILL.md); it chooses its reviews and fixes what is clear inside the change. When the caller named a posture, or a second-opinion harness and model, pass them on. Draft each out-of-scope finding with [create-issue](../create-issue/SKILL.md), and keep nits for the PR body. When it names a design decision, park the issue: draft the decision with its options, and include the drafts in the report. Otherwise, when it is `not ready` over a red check or an open finding, fix it and run final-review once more, and park the issue if it is still `not ready`.
+7. **Gate.** Run [final-review](../final-review/SKILL.md); it chooses its reviews and fixes what is clear inside the change. When the caller named a posture, or a second-opinion harness and model, pass them on. Draft each out-of-scope finding with [create-issue](../create-issue/SKILL.md), and list every other finding left open in the PR body. When it names a design decision, park the issue: draft the decision with its options, and include the drafts in the report. Otherwise, when it is `not ready` over a red check or an open finding, fix it and run final-review once more, and park the issue if it is still `not ready`.
 8. **Commit** with [commit-expert](../commit-expert/SKILL.md).
 9. **Open the PR** with create-pr. Name each drafted out-of-scope finding by title, and give the reviews that ran, with the reason for each skipped.
 10. **Worktree.** Run the remove script, unless the caller keeps the worktree.
@@ -66,9 +66,9 @@ One block per issue, or per track in a program, then the drafts awaiting review:
 ```
 <issue or idea title> | <track key>: <issues>
 Verdict: ready to ship | parked at <step>: <reason>
-Reviews: all | <those that ran>; skipped: <reason>
+Reviews: all | <those that ran>; skipped: <reason>; posture: <balanced | strict>
 PRs: <url, one per stack layer> | not opened
 Moved: <issue> → <branch>: <reason>, for issues parked out of a track | none
 Drafts: <out-of-scope findings and decisions drafted> | none
-Left: <open decisions and nits, file:line> | none
+Left: <open decisions and findings left open, file:line> | none
 ```

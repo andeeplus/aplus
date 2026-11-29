@@ -1,24 +1,23 @@
 ---
 name: final-review
-description: Ship gate for a finished change. It runs the project's checks and a scan for workarounds, then the reviews the change needs, from tests, code quality, docs and a second opinion, and ends ready to ship only when the change meets the standard with no open rework, or not ready. Use for a final review, to run the gates, to ask whether work is ready to ship, or before a commit or PR. Asking ready to ship is a verdict, not a request for every review.
+description: Ship gate for a finished change. It runs the project's checks and a scan for workarounds, then the reviews the change needs, from tests, code quality, docs and a second opinion, and ends ready to ship only when the change meets the standard with no counted rework open, or not ready. Use for a final review, to run the gates, to ask whether work is ready to ship, or before a commit or PR. Asking ready to ship is a verdict, not a request for every review.
 ---
 
 # Final review
 
-The last gate before a commit or pull request. Run it end to end without asking; the user reads one verdict, and `ready to ship` means the change meets the standard, not only that the checks are green.
+The last gate before a commit or pull request. Run it end to end without asking; the user reads one verdict, and `ready to ship` means the change meets the standard as its counted findings show, not only that the checks are green.
 
 ## Rules
 
 - **Judge against the standard:** [code-quality's standard](../code-quality/references/standards.md), correctness first, at the posture the caller or user sets, `balanced` by default or `strict`. Choose it once, at the start; the stamp keeps it.
-- **Review the change, not the repository.** Findings apply to what the change adds or rewrites, as the standard's scope says. A problem anywhere else never blocks.
+- **Review the change, not the repository.** Findings apply to what the change adds or rewrites, as [the standard's scope](../code-quality/references/standards.md#scope) says.
 - **End in bounded steps:** one fix pass, one re-check, and the second opinion's at most three rounds, then the verdict. No step starts another round.
 - **Brief each reviewer from the source.** Every reviewer, and the second opinion's first round, starts from the change, the issue, spec or user request it answers, and the project instructions alone, because an account of the build anchors a review.
-- **Fix findings in the change.** `easy` and `rework` findings are fixed in the change, not reported back, as step 5 says.
 - **Send design decisions to the user.** A design decision is a choice between designs that differ in contract, data shape, ownership, dependencies or user-visible behaviour. When the change needed one that the issue, spec and project rules do not settle, or a review surfaces one, report the options with their trade-offs and end `not ready`. The user's answer joins the spec for the next run.
 
 ## Change
 
-The change under review is all three of the commands below, each ending in `"${LOCKS[@]}"` so lockfiles, which a package manager writes, stay out of every diff and list. Drop it only when the user asks for lockfiles.
+Run the gate from the repository root; from a subdirectory, the commands and the stamp cover only that subtree. The change under review is all three of the commands below, each ending in `"${LOCKS[@]}"` so lockfiles, which a package manager writes, stay out of every diff and list. Drop it only when the user asks for lockfiles.
 
 ```sh
 LOCKS=(':(exclude,glob)**/*.lock' ':(exclude,glob)**/*.lockb' ':(exclude,glob)**/*.lockfile' ':(exclude,glob)**/*-lock.json' ':(exclude,glob)**/*-lock.yaml' ':(exclude,glob)**/*-lock.yml' ':(exclude,glob)**/packages.lock.json' ':(exclude,glob)**/npm-shrinkwrap.json' ':(exclude,glob)**/go.sum')
@@ -56,7 +55,7 @@ Each reviewer returns findings with `file`, `line`, `summary` and `class`:
 - `nit`: real, but not quick, and it changes no behaviour. Nits never block.
 - `rework`: a violation of the standard, in what the change adds or rewrites, that shapes its design or behaviour, such as a case it gets wrong or a workaround. Its fix may reach files outside the diff; it is still part of the change.
 
-A problem in code the change does not add or rewrite is out of scope, whatever its class: list it on its own line, once, for an issue or an audit.
+A problem in code the change does not add or rewrite is out of scope, whatever its class: list it on its own line, once, for an issue or an audit. It never blocks.
 
 ## Script
 
@@ -70,7 +69,7 @@ node --experimental-strip-types <this skill's folder>/scripts/gate.mts write --b
 `<ref>` is the base from Change. The stamp is the verdict for this exact change and posture, kept outside the tree and shared by every worktree. `list` is names from the Reviews table, separated by commas. `--posture` defaults to `balanced`.
 
 - **facts** prints the files and lines changed, and `small: yes`, or `small: no` with what makes it more: over 4 files or 60 lines, a new source file, a binary, a copy, or a move across directories. A new test or doc stays small.
-- **scan** prints `patterns:` with the pattern names it uses, then each added line that matches one, as `file:line`, the pattern names and the line, then `hits: <count>`. It skips lockfiles, prose such as Markdown, and the scan file below. The default patterns cover sleeps and timers, numeric timeouts, retries, swallowed errors, suppression pragmas, type escapes, patches of other code, magic accessors and `TODO`-style markers, across languages. A hit is a lead for the quality reviewer, never a finding by itself.
+- **scan** prints `patterns:` with the pattern names it uses, then each added line that matches one, as `file:line`, the pattern names and the line, then `hits: <count>`. It skips lockfiles, prose such as Markdown, and the scan file below. The default patterns cover sleeps and timers, numeric timeouts, retries, swallowed errors, suppression pragmas, type escapes, patches of other code, magic accessors and `TODO`-style markers, across languages.
 - **read** prints a `ready to ship` stamp's verdict, the reviews that ran, the posture and the reason, and exits 1 when there is none for this change. With `--all`, a stamp that skipped a review does not count; at `strict`, a `balanced` stamp does not.
 - **write** stamps the verdict, the reviews that ran and the posture. It refuses to skip a review without `--reason`.
 
@@ -80,7 +79,7 @@ A project tunes the scan with a `.final-review-scan` file at its root. `scan` re
 
 Every verdict is stamped with `write` before the run ends.
 
-1. **Stamp.** After the fetch, run `read` with the posture, and with `--all` only when the caller or the user asked for every review. When it exits 0, report its verdict, with the reviews and the reason, and stop.
+1. **Stamp.** After the fetch, run `read` with the posture, and with `--all` only when the caller or the user asked for every review. When it exits 0, report its verdict, with the reviews, the posture and the reason, and stop.
 2. **Checks.** Read project instructions, build and test scripts, and CI configuration to identify the required checks. Run the project's local gate: lint, typecheck and tests (its pre-commit or fast CI gate, where it has one). Also run any slower suite, such as end-to-end tests or a drift check, whose area the change touches, as the project's docs describe. A red result means `not ready`: go to step 8. Do not format by hand; format-on-save and the hooks own formatting.
 3. **Choose.** Run `facts` and `scan`, then pick the reviews as Reviews says. With none picked, write the release note the project requires, if it is missing, with [commit-expert](../commit-expert/SKILL.md#release-notes), and go to step 8.
 4. **Review in parallel.** In one message, launch a read-only subagent for each chosen review among tests, quality and docs. A subagent cannot invoke a skill by name, so each prompt holds exactly:
@@ -98,12 +97,12 @@ Every verdict is stamped with `write` before the run ends.
     | `quality` | [code-quality](../code-quality/SKILL.md)                       |                                                                                                                                                                                                                          |
     | `docs`    | [senior-technical-writer](../senior-technical-writer/SKILL.md) | The project's comment conventions. Where a folder whose behaviour changed has a README, it and any index that lists it are updated. A user-facing change has the release note the project requires, such as a changeset. |
 
-5. **Fix once.** In one pass, fix every `easy` and `rework` finding whose fix needs no design decision and builds on neither side of an open one, and hold the rest for the verdict; write a missing release note with [commit-expert](../commit-expert/SKILL.md#release-notes). Do not commit.
-6. **Re-check.** Run step 2 again, then re-run only the reviewers whose findings you fixed, with the same prompt. A finding counts when the fixes introduced it, when it is still unfixed from step 4, or when it is a correctness bug in what the change adds or rewrites: fix such a bug now and run step 2 once more, with no further review. List any other new finding under Left, where it does not block. There is no second fix round.
+5. **Fix once.** In one pass, fix in the change, rather than report back, every `easy` and `rework` finding whose fix needs no design decision and builds on neither side of an open one, and hold the rest for the verdict; write a missing release note with [commit-expert](../commit-expert/SKILL.md#release-notes). Do not commit.
+6. **Re-check.** Run step 2 again, then re-run only the reviewers whose findings you fixed, with the same prompt. A finding counts when the fixes introduced it, when it is still unfixed from step 4, or when it is a correctness bug in what the change adds or rewrites: fix such a bug now, unless its fix needs a design decision, and run step 2 once more, with no further review. List any other new finding under Left, where it does not block.
 7. **Second model**, when chosen. With the checks green, invoke the [second-opinion](../second-opinion/SKILL.md) skill by name and run it on the same base, with the round 1 notes it asks for. When the caller names a harness and model, pass them as `--harness` and `--model`. It reviews the change as built, even while a design decision is open, and uses the same classes. Verify each of its findings, then handle it as step 5 says. When the caller defers it for a layer of a stack, skip it: the caller runs it once over the whole stack ([stacks](../create-pr/references/stacks.md)).
-8. **Verdict.** Stamp it with the reviews that ran, then end with exactly one of:
+8. **Verdict.** Stamp it with the reviews that ran and the posture, then end with exactly one of:
 
-    - `ready to ship`: every check is green, the change meets the standard at its posture, and no design decision and no counted `easy` or `rework` finding is open.
+    - `ready to ship`: every check is green, and no design decision and no counted `easy` or `rework` finding is open.
     - `not ready`: anything else.
 
 ## Output
