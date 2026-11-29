@@ -17,9 +17,9 @@ The last gate before a commit or pull request. Run it end to end without asking;
 
 ## Change
 
-Run the gate from the repository root. A run from a subdirectory is a gate scoped to that subtree: its commands, scan and stamp measure only that subtree. The change under review is all three of the commands below, each ending in `"${LOCKS[@]}"` so lockfiles, which a package manager writes, stay out of every diff and list. `LOCKS` comes from the one lockfile list, [scripts/lockfiles.mts](scripts/lockfiles.mts), through `gate.mts locks`. Drop it only when the user asks for lockfiles.
+Run the gate from the repository root. A run from a subdirectory is a gate scoped to that subtree: its commands, scan and stamp measure only that subtree. The change under review is all three of the commands below, each ending in `"${LOCKS[@]}"` so lockfiles, which a package manager writes, stay out of every diff and list. `LOCKS` comes from the one lockfile list, [scripts/lockfiles.mts](scripts/lockfiles.mts), through `gate.mts locks`; run the lines in one bash or zsh invocation, so `LOCKS` is set for each command. Drop it only when the user asks for lockfiles.
 
-```sh
+```bash
 LOCKS=(); while IFS= read -r spec; do LOCKS+=("$spec"); done < <(node --experimental-strip-types <this skill's folder>/scripts/gate.mts locks)
 git diff origin/<base>...HEAD -- . "${LOCKS[@]}"
 git diff HEAD -- . "${LOCKS[@]}"
@@ -41,7 +41,7 @@ The checks always run. After them, run the reviews the change needs, and skip th
 | `docs`           | changes a contract, an option, a command, user-visible text, or a folder that has a README; skip when nothing a reader sees moved                                    |
 | `second-opinion` | alters a public contract, a schema or a config format, touches security, persistent data, concurrency or boundary errors, or needed a design decision while building |
 
-`facts` reports the change's size as advice. A large change rarely skips a review; a small one often skips most. Skip a review this conversation already did on this exact change; a change since then runs it again. A caller may defer a named review, such as the second opinion for a layer of a stack: skip it, with the deferral as its reason.
+`facts` reports the change's size as advice. A large change rarely skips a review; a small one often skips most. Skip a review this conversation already did on this exact change; a change since then runs it again. A caller may defer a named review, such as the second opinion for a layer of a stack: when the change needs it, skip it with the deferral as its reason; otherwise give the usual reason.
 
 Asking whether work is ready to ship, or to run the gate before a commit or PR, asks for a verdict. It does not ask for every review. Run all four only when the user (or caller) names every review, all four, or the full set.
 
@@ -86,7 +86,7 @@ Every verdict is stamped with `write` before the run ends.
 3. **Choose.** Run `facts` and `scan`, then pick the reviews as Reviews says. With none picked, write the release note the project requires, if it is missing, with [commit-expert](../commit-expert/SKILL.md#release-notes), and go to step 8.
 4. **Review in parallel.** In one message, launch a read-only subagent for each chosen review among tests, quality and docs. A subagent cannot invoke a skill by name, so each prompt holds exactly:
 
-    - the base ref and the scope's commands from Change, not a diff: the reviewer runs them and reads the changed files in the repository;
+    - the base ref and the scope's commands from Change, with this skill's folder resolved, not a diff: the reviewer runs them and reads the changed files in the repository;
     - the issue, spec or user request the change answers, as its text or location, and any design decision the user settled;
     - the earlier unreleased commits or PRs of its workstream, when the caller names them;
     - the posture;
@@ -100,9 +100,9 @@ Every verdict is stamped with `write` before the run ends.
     | `quality` | [code-quality](../code-quality/SKILL.md)                       |                                                                                                                                                                                                                          |
     | `docs`    | [senior-technical-writer](../senior-technical-writer/SKILL.md) | The project's comment conventions. Where a folder whose behaviour changed has a README, it and any index that lists it are updated. A user-facing change has the release note the project requires, such as a changeset. |
 
-5. **Fix once.** In one pass, fix in the change, rather than report back, every `easy` and `rework` finding whose fix needs no design decision, open or settled, and does not depend on one, and hold the rest for the verdict; write a missing release note with [commit-expert](../commit-expert/SKILL.md#release-notes). Do not commit.
+5. **Fix once.** In one pass, fix in the change, rather than report back, every `easy` and `rework` finding whose fix needs no new design decision and does not depend on how an open one is settled, and hold the rest for the verdict; write a missing release note with [commit-expert](../commit-expert/SKILL.md#release-notes). Do not commit.
 6. **Re-check.** Run step 2 and `scan` again, then re-run only the reviewers whose findings you fixed, with the same prompt; judge each new scan hit yourself, as a lead. A finding counts when the fixes introduced it, when it is an `easy` or `rework` finding still unfixed from step 4, or when it is a correctness bug or a workaround in the change's scope: fix a correctness bug or workaround now, unless its fix needs a design decision, and run step 2 once more, with no further review. List any other new finding under Left, where it does not block.
-7. **Second model**, when chosen. With the checks green, invoke the [second-opinion](../second-opinion/SKILL.md) skill by name and run it on the same base, with the round 1 notes it asks for, the posture included. When the caller names a harness and model, pass them as `--harness` and `--model`. It reviews the change as built, even while a design decision is open, and uses the same classes. Verify each of its findings, then handle it as step 5 says. When the caller defers it, as for a layer of a stack, skip it: the caller runs it once over the whole stack ([stacks](../create-pr/references/stacks.md)).
+7. **Second model**, when chosen. With the checks green, invoke the [second-opinion](../second-opinion/SKILL.md) skill by name and run it on the same base, with the round 1 notes it asks for, the posture included. When the caller names a harness and model, pass them as `--harness` and `--model`. It reviews the change as built, even while a design decision is open, and uses the same classes. Verify each of its findings, then handle it as step 5 says. A stack's caller defers it and runs it once over the whole stack ([stacks](../create-pr/references/stacks.md)).
 8. **Verdict.** Stamp it with the reviews that ran and the posture, and, when a review was skipped, the reason, such as `checks red` or the reason from step 3; then end with exactly one of:
 
     - `ready to ship`: every check is green, and no design decision and no counted `easy` or `rework` finding is open.
