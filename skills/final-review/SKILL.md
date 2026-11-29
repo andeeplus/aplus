@@ -1,6 +1,6 @@
 ---
 name: final-review
-description: Ship gate for a finished change. It runs the project's checks and a scan for workarounds, then the reviews the change needs, from tests, code quality, docs and a second opinion, and ends ready to ship only when the change meets the standard with no counted rework open, or not ready. Use for a final review, to run the gates, to ask whether work is ready to ship, or before a commit or PR. Asking ready to ship is a verdict, not a request for every review.
+description: Ship gate for a finished change. It runs the project's checks and a scan for workarounds, then the reviews the change needs, from tests, code quality, docs and a second opinion, and ends ready to ship only when the change meets the standard with no counted `easy` or `rework` finding open, or not ready. Use for a final review, to run the gates, to ask whether work is ready to ship, or before a commit or PR. Asking ready to ship is a verdict, not a request for every review.
 ---
 
 # Final review
@@ -17,10 +17,10 @@ The last gate before a commit or pull request. Run it end to end without asking;
 
 ## Change
 
-Run the gate from the repository root. A run from a subdirectory is a gate scoped to that subtree: its commands, scan and stamp measure only that subtree. The change under review is all three of the commands below, each ending in `"${LOCKS[@]}"` so lockfiles, which a package manager writes, stay out of every diff and list. Drop it only when the user asks for lockfiles.
+Run the gate from the repository root. A run from a subdirectory is a gate scoped to that subtree: its commands, scan and stamp measure only that subtree. The change under review is all three of the commands below, each ending in `"${LOCKS[@]}"` so lockfiles, which a package manager writes, stay out of every diff and list. `LOCKS` comes from the one lockfile list, [scripts/lockfiles.mts](scripts/lockfiles.mts), through `gate.mts locks`. Drop it only when the user asks for lockfiles.
 
 ```sh
-LOCKS=(':(exclude,glob)**/*.lock' ':(exclude,glob)**/*.lockb' ':(exclude,glob)**/*.lockfile' ':(exclude,glob)**/*-lock.json' ':(exclude,glob)**/*-lock.yaml' ':(exclude,glob)**/*-lock.yml' ':(exclude,glob)**/packages.lock.json' ':(exclude,glob)**/npm-shrinkwrap.json' ':(exclude,glob)**/go.sum')
+LOCKS=(); while IFS= read -r spec; do LOCKS+=("$spec"); done < <(node --experimental-strip-types <this skill's folder>/scripts/gate.mts locks)
 git diff origin/<base>...HEAD -- . "${LOCKS[@]}"
 git diff HEAD -- . "${LOCKS[@]}"
 git ls-files --others --exclude-standard -- . "${LOCKS[@]}"
@@ -41,7 +41,7 @@ The checks always run. After them, run the reviews the change needs, and skip th
 | `docs`           | changes a contract, an option, a command, user-visible text, or a folder that has a README; skip when nothing a reader sees moved                                    |
 | `second-opinion` | alters a public contract, a schema or a config format, touches security, persistent data, concurrency or boundary errors, or needed a design decision while building |
 
-`facts` reports the change's size as advice. A large change rarely skips a review; a small one often skips most. Skip a review this conversation already did on this exact change; a change since then runs it again.
+`facts` reports the change's size as advice. A large change rarely skips a review; a small one often skips most. Skip a review this conversation already did on this exact change; a change since then runs it again. A caller may defer a named review, such as the second opinion for a layer of a stack: skip it, with the deferral as its reason.
 
 Asking whether work is ready to ship, or to run the gate before a commit or PR, asks for a verdict. It does not ask for every review. Run all four only when the user (or caller) names every review, all four, or the full set.
 
@@ -62,6 +62,7 @@ A problem outside the change's scope, whatever its class, goes on its own line, 
 ```sh
 node --experimental-strip-types <this skill's folder>/scripts/gate.mts facts --base <ref>
 node --experimental-strip-types <this skill's folder>/scripts/gate.mts scan --base <ref>
+node --experimental-strip-types <this skill's folder>/scripts/gate.mts locks
 node --experimental-strip-types <this skill's folder>/scripts/gate.mts read --base <ref> [--all] [--posture <balanced|strict>]
 node --experimental-strip-types <this skill's folder>/scripts/gate.mts write --base <ref> --verdict "<ready to ship|not ready>" --reviews <all|none|list> [--posture <balanced|strict>] [--reason "<one line>"]
 ```
@@ -70,6 +71,7 @@ node --experimental-strip-types <this skill's folder>/scripts/gate.mts write --b
 
 - **facts** prints the files and lines changed, lockfiles excluded, and `small: yes`, or `small: no` with what makes it more: over 4 files or 60 lines, a new source file, a binary, a copy, or a move across directories. A new test or prose file is not new source.
 - **scan** prints `patterns:` with the pattern names it uses, then each added line that matches one, as `file:line`, the pattern names and the line, trimmed to 200 characters, then `hits: <count>`. It skips lockfiles, prose such as Markdown, and the scan file below. The default patterns cover sleeps and timers, numeric timeouts, retries, swallowed errors, suppression pragmas, type escapes, patches of other code, magic accessors and `TODO`-style markers, across languages.
+- **locks** prints the pathspecs that leave lockfiles out, one per line.
 - **read** prints a `ready to ship` stamp's verdict, the reviews that ran, the posture and the reason, and exits 1 when there is none for this change. With `--all`, a stamp that skipped a review does not count; at `strict`, a `balanced` stamp does not.
 - **write** stamps the verdict, the reviews that ran and the posture. It refuses to skip a review without `--reason`.
 
@@ -98,10 +100,10 @@ Every verdict is stamped with `write` before the run ends.
     | `quality` | [code-quality](../code-quality/SKILL.md)                       |                                                                                                                                                                                                                          |
     | `docs`    | [senior-technical-writer](../senior-technical-writer/SKILL.md) | The project's comment conventions. Where a folder whose behaviour changed has a README, it and any index that lists it are updated. A user-facing change has the release note the project requires, such as a changeset. |
 
-5. **Fix once.** In one pass, fix in the change, rather than report back, every `easy` and `rework` finding whose fix needs no design decision and builds on neither side of an open one, and hold the rest for the verdict; write a missing release note with [commit-expert](../commit-expert/SKILL.md#release-notes). Do not commit.
-6. **Re-check.** Run step 2 again, then re-run only the reviewers whose findings you fixed, with the same prompt. A finding counts when the fixes introduced it, when it is still unfixed from step 4, or when it is a correctness bug or a workaround in the change's scope: fix a correctness bug or workaround now, unless its fix needs a design decision, and run step 2 once more, with no further review. List any other new finding under Left, where it does not block.
-7. **Second model**, when chosen. With the checks green, invoke the [second-opinion](../second-opinion/SKILL.md) skill by name and run it on the same base, with the round 1 notes it asks for. When the caller names a harness and model, pass them as `--harness` and `--model`. It reviews the change as built, even while a design decision is open, and uses the same classes. Verify each of its findings, then handle it as step 5 says. When the caller defers it for a layer of a stack, skip it: the caller runs it once over the whole stack ([stacks](../create-pr/references/stacks.md)).
-8. **Verdict.** Stamp it with the reviews that ran and the posture, then end with exactly one of:
+5. **Fix once.** In one pass, fix in the change, rather than report back, every `easy` and `rework` finding whose fix needs no design decision, open or settled, and does not depend on one, and hold the rest for the verdict; write a missing release note with [commit-expert](../commit-expert/SKILL.md#release-notes). Do not commit.
+6. **Re-check.** Run step 2 and `scan` again, then re-run only the reviewers whose findings you fixed, with the same prompt; judge each new scan hit yourself, as a lead. A finding counts when the fixes introduced it, when it is an `easy` or `rework` finding still unfixed from step 4, or when it is a correctness bug or a workaround in the change's scope: fix a correctness bug or workaround now, unless its fix needs a design decision, and run step 2 once more, with no further review. List any other new finding under Left, where it does not block.
+7. **Second model**, when chosen. With the checks green, invoke the [second-opinion](../second-opinion/SKILL.md) skill by name and run it on the same base, with the round 1 notes it asks for, the posture included. When the caller names a harness and model, pass them as `--harness` and `--model`. It reviews the change as built, even while a design decision is open, and uses the same classes. Verify each of its findings, then handle it as step 5 says. When the caller defers it, as for a layer of a stack, skip it: the caller runs it once over the whole stack ([stacks](../create-pr/references/stacks.md)).
+8. **Verdict.** Stamp it with the reviews that ran and the posture, and, when a review was skipped, the reason, such as `checks red` or the reason from step 3; then end with exactly one of:
 
     - `ready to ship`: every check is green, and no design decision and no counted `easy` or `rework` finding is open.
     - `not ready`: anything else.
