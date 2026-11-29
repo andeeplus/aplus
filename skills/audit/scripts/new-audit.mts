@@ -20,7 +20,7 @@
  * It stops when a dir inside the repository is not gitignored.
  */
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -79,18 +79,27 @@ export function auditDirs(value: string | undefined, root: string, project: stri
 	);
 }
 
-/** The audits in `dir` as `<scope>/<date>` paths, for one scope or all; empty when the dir or scope is missing. */
+/**
+ * The audits in `dir` as `<scope>/<date>` paths, for one scope or all; empty when the dir or scope is missing.
+ *
+ * @remarks A scope is a folder. Files beside the scopes, such as a `.DS_Store` that Finder writes or a note, are not
+ * scopes and are skipped.
+ */
 export function findAudits(dir: string, scope?: string): string[] {
-	if (!existsSync(dir)) return [];
+	if (!isDirectory(dir)) return [];
 	const scopes = scope ? [scope] : readdirSync(dir);
 	return scopes.flatMap((name) => {
 		const scopeDir = path.join(dir, name);
-		if (!existsSync(scopeDir)) return [];
+		if (!isDirectory(scopeDir)) return [];
 		return readdirSync(scopeDir)
 			.filter((entry) => DATE_FOLDER.test(entry))
 			.sort()
 			.map((date) => path.join(scopeDir, date));
 	});
+}
+
+function isDirectory(target: string): boolean {
+	return statSync(target, { throwIfNoEntry: false })?.isDirectory() ?? false;
 }
 
 type Section = { key: string; level: number; text: string };
