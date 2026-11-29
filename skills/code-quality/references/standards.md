@@ -39,8 +39,8 @@ Prefer the design that stays right as the system grows, even when it costs more 
 
 Fix the cause in the layer that owns it.
 
-- **Violation:** any item of the [workaround checklist](workarounds.md).
-- **Class:** `rework`, or `easy` when the fix is local and quick, unless the checklist's external-cause exception applies.
+- **Violation:** a construct that masks a defect, as the [workaround checklist](workarounds.md) judges it by intent.
+- **Class:** as the checklist decides: `rework`, `easy`, or no finding for intended behaviour.
 
 ## 4. No unneeded complexity
 
