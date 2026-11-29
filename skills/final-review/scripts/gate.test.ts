@@ -13,8 +13,6 @@ import {
 	changeId,
 	countLines,
 	diffPath,
-	entryContent,
-	gateFile,
 	isFull,
 	isProsePath,
 	isTestPath,
@@ -127,22 +125,25 @@ test('a test file is recognised across languages and layouts', () => {
 		'src/main/java/FooTest.java',
 		'src/FooTests.cs',
 		'src/TestFoo.java',
-		'spec/models/user_spec.rb',
+		'lib/user_spec.rb',
+		'spec/models/user.rb',
 		'tests/helpers.py',
 		'src/test/java/Helper.java',
 		'web/__tests__/a.ts',
 	]) {
 		expect(isTestPath(file), file).toBe(true);
 	}
-	for (const file of ['src/latest.ts', 'src/contest.py', 'src/Testament.java', 'src/attest.go', 'src/testing.ts']) {
+	for (const file of [
+		'src/latest.ts',
+		'src/contest.py',
+		'src/Testament.java',
+		'src/attest.go',
+		'src/testing.ts',
+		'src/abTest.ts',
+		'specs/openapi.yaml',
+	]) {
 		expect(isTestPath(file), file).toBe(false);
 	}
-});
-
-test('the stamp file is a plain name inside the gate directory', () => {
-	expect(gateFile('/repo/.git', 'a1b2')).toBe(path.resolve('/repo/.git/gate/a1b2'));
-	expect(() => gateFile('/repo/.git', '../outside')).toThrow(/Refusing stamp key/);
-	expect(() => gateFile('/repo/.git', 'fix/thing')).toThrow(/Refusing stamp key/);
 });
 
 test('stamps a verdict with the reviews that ran, keeps it through the commit, and drops it on a further edit', () => {
@@ -645,13 +646,16 @@ test('scan cuts a long hit to 200 characters', () => {
 });
 
 test('a pipe or other special file is measured without being read', () => {
-	const dir = mkdtempSync(path.join(os.tmpdir(), 'gate-'));
+	const { repo, sh } = scanRepo({ 'a.ts': 'export {};\n', pipe: 'was a file\n' });
 	try {
-		execFileSync('mkfifo', [path.join(dir, 'pipe')]);
-		expect(entryContent(path.join(dir, 'pipe'))?.toString()).toBe('special');
-		expect(entryContent(path.join(dir, 'missing'))).toBeNull();
+		sh('rm', '-q', '--cached', 'pipe');
+		rmSync(path.join(repo, 'pipe'));
+		execFileSync('mkfifo', [path.join(repo, 'pipe')]);
+		expect(gate(['facts', '--base', 'main'], repo)).toMatchObject({ code: 0, stderr: '' });
+		expect(gate(['write', '--base', 'main', '--verdict', 'ready to ship', '--reviews', 'all'], repo).code).toBe(0);
+		expect(gate(['read', '--base', 'main'], repo).code).toBe(0);
 	} finally {
-		rmSync(dir, { recursive: true, force: true });
+		rmSync(repo, { recursive: true, force: true });
 	}
 });
 
@@ -661,7 +665,6 @@ test('a branch whose name was once a directory of stamps still gets its own stam
 	try {
 		writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1;\n');
 		sh('commit', '-qam', 'a');
-		sh('branch', '-m', 'fix/thing');
 		expect(stamp().code).toBe(0);
 		sh('checkout', '-q', '-b', 'fix-tmp');
 		sh('branch', '-D', 'fix/thing');
@@ -676,7 +679,7 @@ test('a branch whose name was once a directory of stamps still gets its own stam
 test('a file moved across directories is measured through facts and the stamp', () => {
 	const { repo, sh } = scanRepo({ 'src/a.ts': 'export const a = 1;\nexport const b = 2;\nexport const c = 3;\n' });
 	try {
-		sh('config', 'diff.relative', 'true');
+		sh('config', 'diff.renames', 'false');
 		mkdirSync(path.join(repo, 'lib'));
 		sh('mv', 'src/a.ts', 'lib/a.ts');
 		sh('commit', '-qm', 'move');
@@ -708,13 +711,8 @@ test('a stamp with no reviews needs a reason, and reads back as none', () => {
 });
 
 test('locks prints the lockfile pathspecs the scope commands exclude', () => {
-	const { repo } = scanRepo({ 'a.ts': 'export {};\n' });
-	try {
-		const { code, stdout } = gate(['locks'], repo);
-		expect(code).toBe(0);
-		expect(stdout.split('\n')).toContain(':(exclude,glob)**/*-lock.yaml');
-		expect(stdout.split('\n')).toContain(':(exclude,glob)**/go.sum');
-	} finally {
-		rmSync(repo, { recursive: true, force: true });
-	}
+	const { code, stdout } = gate(['locks'], os.tmpdir());
+	expect(code).toBe(0);
+	expect(stdout.split('\n')).toContain(':(exclude,glob)**/*-lock.yaml');
+	expect(stdout.split('\n')).toContain(':(exclude,glob)**/go.sum');
 });

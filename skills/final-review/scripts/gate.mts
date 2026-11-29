@@ -248,11 +248,11 @@ export function withCounts(named: NamedFile[], counts: Map<string, Counts>): Dif
 	});
 }
 
-/** A test file is `*.test.*`, `*.spec.*`, `*_test.*`, or anything under `__tests__`. */
+/** A test file: a name `TEST_NAME` matches, or anything under a `__tests__`, `test`, `tests` or `spec` folder. */
 export function isTestPath(file: string): boolean {
 	const segments = file.replaceAll('\\', '/').split('/');
 	const base = segments.pop() ?? '';
-	return TEST_NAME.test(base) || segments.some((segment) => /^(?:__tests__|tests?|specs?)$/.test(segment));
+	return TEST_NAME.test(base) || segments.some((segment) => /^(?:__tests__|tests?|spec)$/.test(segment));
 }
 
 /**
@@ -260,7 +260,7 @@ export function isTestPath(file: string): boolean {
  * `conftest.py`, `FooTest.java`, `FooTests.cs` and `TestFoo.java`.
  */
 const TEST_NAME =
-	/\.(?:test|spec)\.[^.]+$|_(?:test|spec)\.[^.]+$|^test_[^.]+\.[^.]+$|^conftest\.py$|[a-z0-9]Tests?\.[^.]+$|^Test[A-Z]\w*\.[^.]+$/;
+	/\.(?:test|spec)\.[^.]+$|_(?:test|spec)\.[^.]+$|^test_[^.]+\.[^.]+$|^conftest\.py$|^[A-Z]\w*[a-z0-9]Tests?\.[^.]+$|^Test[A-Z]\w*\.[^.]+$/;
 
 /**
  * Prose: Markdown and similar markup, and license or notice files. `facts` does not count a new one as new source;
@@ -348,12 +348,6 @@ function stampKey(cwd: string): string {
 	return createHash('sha256').update(owner).digest('hex').slice(0, 32);
 }
 
-/** The stamp file for a key from `stampKey`. A key that is not a plain file name is refused. */
-export function gateFile(commonDir: string, key: string): string {
-	if (!/^[\w-]+$/.test(key)) throw new Error(`Refusing stamp key ${key}`);
-	return path.join(path.resolve(commonDir, 'gate'), key);
-}
-
 export function parseStamp(text: string): Stamp | undefined {
 	const fields = new Map<string, string>();
 	for (const line of text.split('\n')) {
@@ -422,7 +416,7 @@ function git(cwd: string, args: string[]): string {
  * What git stores for a path in the working tree: a file's bytes, a link's target, a marker for a directory such as a
  * nested repository or for a special file such as a pipe, which is never read, or `null` when the path is gone.
  */
-export function entryContent(absolute: string): Buffer | null {
+function entryContent(absolute: string): Buffer | null {
 	let stat;
 	try {
 		stat = lstatSync(absolute);
@@ -610,7 +604,11 @@ export function run(args: string[], cwd: string): Result {
 			return done(0);
 		}
 
-		const file = gateFile(path.resolve(cwd, git(cwd, ['rev-parse', '--git-common-dir']).trim()), stampKey(cwd));
+		const file = path.join(
+			path.resolve(cwd, git(cwd, ['rev-parse', '--git-common-dir']).trim()),
+			'gate',
+			stampKey(cwd),
+		);
 		if (command === 'read') {
 			const stamp = existsSync(file) ? parseStamp(readFileSync(file, 'utf8')) : undefined;
 			if (stamp?.id !== id) return done(1, 'unstamped\n');

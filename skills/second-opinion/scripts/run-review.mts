@@ -5,8 +5,8 @@
  * Usage: node --experimental-strip-types run-review.mts --base <ref> --notes <file> --self <model> [--round 1|2|3]
  *        node --experimental-strip-types run-review.mts --base <ref> --notes <file> --harness <h> --model <m> [--round 1|2|3]
  *
- * Run it from inside the repository. `--notes` holds the issue, spec or request the change answers, the design
- * decisions the user settled and where the project's instructions are, and in rounds 2 and 3 where each finding of the
+ * Run it from inside the repository. `--notes` holds the issue, spec or request the change answers, the posture, the
+ * design decisions the user settled and where the project's instructions are, and in rounds 2 and 3 where each finding of the
  * round before was fixed. `--self` is the model the caller runs on. The
  * reviewer is the first `harness:model[@effort]` entry in `APLUS_SECOND_OPINION_REVIEWERS` whose model family differs from
  * it; the variable comes from the environment or the repository's root `.env`. With no such entry, the script writes

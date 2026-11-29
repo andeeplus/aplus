@@ -2,7 +2,7 @@
  * Lockfiles of any language, which a package manager writes: the one list that final-review's scope commands, its gate
  * script and second-opinion's diff all leave out.
  */
-export const LOCKFILES = [
+const LOCKFILES = [
 	'*.lock',
 	'*.lockb',
 	'*.lockfile',
