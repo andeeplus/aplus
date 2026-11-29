@@ -4,10 +4,11 @@ Eight principles, in the order a reviewer applies them: an earlier one wins when
 
 ## Scope
 
-The standard applies to what the change adds or rewrites: the lines it changes and what they now do.
+The standard applies to the change's scope: what it adds or rewrites, meaning the lines it changes and what they now do, plus the code its unreleased workstream (program, stack or series of changes) added in earlier commits or PRs.
 
+- Findings in the workstream's earlier code count, and the change may fix them.
 - A regression the change causes in existing code, such as a caller it breaks, is in scope.
-- Existing code that the change only touches, calls or sits next to is not a finding, even where it falls short of the standard.
+- Code that existed before the workstream, and that the change only touches, calls or sits next to, is not a finding, even where it falls short of the standard.
 - New code follows the project's conventions and the code around it. The principles shape the new code; they never ask the change to bring existing code up to them.
 - Bringing an area up to the standard is an [audit](../../audit/SKILL.md)'s work. A review may note such an area once, as context, and the note never blocks.
 
@@ -79,7 +80,7 @@ Module boundaries and names follow the domain's concepts and the project's vocab
 
 ## 8. Orthogonality, whenever possible
 
-One concern per unit: changing one aspect needs no change in unrelated places. Two parts never own the same state, and components never look each other up to coordinate.
+One concern per unit: changing one aspect needs no change in unrelated places. Each piece of state has one owner: no part corrects state after another part wrote it, and two parts never write the same state. Components never look each other up to coordinate.
 
 It is a preference that grows with the code: new code keeps concerns apart, and a change never couples concerns the code already keeps apart. Untangling an area that already mixes them is its own change, not part of an unrelated one.
 

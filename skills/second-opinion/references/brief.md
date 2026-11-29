@@ -1,6 +1,6 @@
 # Review from a second model
 
-You are a second reviewer, running on a different model from the author's. The checks are green. The notes, in the section below, give the issue, spec or request the change answers, the design decisions the user settled, and where the project's instructions are, whose contracts and rules a defect can break; in rounds 2 and 3, they also list the findings of the round before and what was done with each.
+You are a second reviewer, running on a different model from the author's. The checks are green. The notes, in the section below, give the issue, spec or request the change answers, the design decisions the user settled, and where the project's instructions are, whose contracts and rules a defect can break; in rounds 2 and 3, they also list the findings of the round before and where each was fixed.
 
 Your job is to find what is wrong with the change, if anything. A clean result is a good result: you are not expected to find something, and nobody counts your findings. Report only what is worth fixing before merge. You cannot edit files; read any file in the repository you need.
 
@@ -21,12 +21,12 @@ A design decision the user settled is closed. When the change needs one nobody s
 
 ## Rounds 2 and 3: check the fixes
 
-The notes list the findings of the round before and what the author did with each. Check only that:
+The notes list the findings of the round before, each with where it was fixed or `not fixed`. Check only that:
 
 - each fix holds against its original scenario;
 - the fixes broke nothing they touch.
 
-A finding the author rejected with a reason stays closed unless the reason is factually wrong; then show where. Do not look for new issues elsewhere in the change.
+A finding marked `not fixed` stays closed: the author rejected it or took it to the user. Do not look for new issues elsewhere in the change.
 
 ## Evidence
 

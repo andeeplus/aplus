@@ -10,14 +10,14 @@ The last gate before a commit or pull request. Run it end to end without asking;
 ## Rules
 
 - **Judge against the standard:** [code-quality's standard](../code-quality/references/standards.md), correctness first, at the posture the caller or user sets, `balanced` by default or `strict`. Choose it once, at the start; the stamp keeps it.
-- **Review the change, not the repository.** Findings apply to what the change adds or rewrites, as [the standard's scope](../code-quality/references/standards.md#scope) says.
+- **Review the change, not the repository.** Findings apply to the change's scope: what it adds or rewrites, and what its unreleased workstream added before it, as [the standard's scope](../code-quality/references/standards.md#scope) says.
 - **End in bounded steps:** one fix pass, one re-check, and the second opinion's at most three rounds, then the verdict. No step starts another round.
 - **Brief each reviewer from the source.** Every reviewer, and the second opinion's first round, starts from the change, the issue, spec or user request it answers, and the project instructions alone, because an account of the build anchors a review.
 - **Send design decisions to the user.** A design decision is a choice between designs that differ in contract, data shape, ownership, dependencies or user-visible behaviour. When the change needed one that the issue, spec and project rules do not settle, or a review surfaces one, report the options with their trade-offs and end `not ready`. The user's answer joins the spec for the next run.
 
 ## Change
 
-Run the gate from the repository root; from a subdirectory, the commands and the stamp cover only that subtree. The change under review is all three of the commands below, each ending in `"${LOCKS[@]}"` so lockfiles, which a package manager writes, stay out of every diff and list. Drop it only when the user asks for lockfiles.
+Run the gate from the repository root. A run from a subdirectory is a gate scoped to that subtree: its commands, scan and stamp cover only that subtree. The change under review is all three of the commands below, each ending in `"${LOCKS[@]}"` so lockfiles, which a package manager writes, stay out of every diff and list. Drop it only when the user asks for lockfiles.
 
 ```sh
 LOCKS=(':(exclude,glob)**/*.lock' ':(exclude,glob)**/*.lockb' ':(exclude,glob)**/*.lockfile' ':(exclude,glob)**/*-lock.json' ':(exclude,glob)**/*-lock.yaml' ':(exclude,glob)**/*-lock.yml' ':(exclude,glob)**/packages.lock.json' ':(exclude,glob)**/npm-shrinkwrap.json' ':(exclude,glob)**/go.sum')
@@ -41,7 +41,7 @@ The checks always run. After them, run the reviews the change needs, and skip th
 | `docs`           | changes a contract, an option, a command, user-visible text, or a folder that has a README; skip when nothing a reader sees moved                                    |
 | `second-opinion` | alters a public contract, a schema or a config format, touches security, persistent data, concurrency or boundary errors, or needed a design decision while building |
 
-`facts` reports the change's size as advice. A large change rarely skips a review; a small one often skips most. Skip a review this conversation already did.
+`facts` reports the change's size as advice. A large change rarely skips a review; a small one often skips most. Skip a review this conversation already did on this exact change; a change since then runs it again.
 
 Asking whether work is ready to ship, or to run the gate before a commit or PR, asks for a verdict. It does not ask for every review. Run all four only when the user (or caller) names every review, all four, or the full set.
 
@@ -53,9 +53,9 @@ Each reviewer returns findings with `file`, `line`, `summary` and `class`:
 
 - `easy`: a quick fix inside the change that needs no design decision. Quick nits and a missing release note count.
 - `nit`: real, but not quick, and it changes no behaviour. Nits never block.
-- `rework`: a violation of the standard, in what the change adds or rewrites, that shapes its design or behaviour, such as a case it gets wrong or a workaround. Its fix may reach files outside the diff; it is still part of the change.
+- `rework`: a violation of the standard, in the change's scope, that shapes its design or behaviour, such as a case it gets wrong or a workaround. Its fix may reach files outside the diff; it is still part of the change.
 
-A problem in code the change does not add or rewrite is out of scope, whatever its class: list it on its own line, once, for an issue or an audit. It never blocks.
+A problem outside the change's scope is out of scope, whatever its class: list it on its own line, once, for an issue or an audit. It never blocks.
 
 ## Script
 
@@ -86,6 +86,7 @@ Every verdict is stamped with `write` before the run ends.
 
     - the base ref and the scope's commands from Change, not a diff: the reviewer runs them and reads the changed files in the repository;
     - the issue, spec or user request the change answers, as its text or location, and any design decision the user settled;
+    - the earlier unreleased commits or PRs of its workstream, when the caller names them;
     - the posture;
     - the paths of the project instructions, and the absolute path of the skill file to apply (resolve the links below against this skill's folder);
     - for quality, the `scan` command, with this skill's folder resolved;
@@ -98,7 +99,7 @@ Every verdict is stamped with `write` before the run ends.
     | `docs`    | [senior-technical-writer](../senior-technical-writer/SKILL.md) | The project's comment conventions. Where a folder whose behaviour changed has a README, it and any index that lists it are updated. A user-facing change has the release note the project requires, such as a changeset. |
 
 5. **Fix once.** In one pass, fix in the change, rather than report back, every `easy` and `rework` finding whose fix needs no design decision and builds on neither side of an open one, and hold the rest for the verdict; write a missing release note with [commit-expert](../commit-expert/SKILL.md#release-notes). Do not commit.
-6. **Re-check.** Run step 2 again, then re-run only the reviewers whose findings you fixed, with the same prompt. A finding counts when the fixes introduced it, when it is still unfixed from step 4, or when it is a correctness bug in what the change adds or rewrites: fix such a bug now, unless its fix needs a design decision, and run step 2 once more, with no further review. List any other new finding under Left, where it does not block.
+6. **Re-check.** Run step 2 again, then re-run only the reviewers whose findings you fixed, with the same prompt. A finding counts when the fixes introduced it, when it is still unfixed from step 4, or when it is a correctness bug or a workaround in the change's scope: fix such a finding now, unless its fix needs a design decision, and run step 2 once more, with no further review. List any other new finding under Left, where it does not block.
 7. **Second model**, when chosen. With the checks green, invoke the [second-opinion](../second-opinion/SKILL.md) skill by name and run it on the same base, with the round 1 notes it asks for. When the caller names a harness and model, pass them as `--harness` and `--model`. It reviews the change as built, even while a design decision is open, and uses the same classes. Verify each of its findings, then handle it as step 5 says. When the caller defers it for a layer of a stack, skip it: the caller runs it once over the whole stack ([stacks](../create-pr/references/stacks.md)).
 8. **Verdict.** Stamp it with the reviews that ran and the posture, then end with exactly one of:
 
