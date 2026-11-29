@@ -4,7 +4,7 @@ Eight principles, in the order a reviewer applies them: an earlier one wins when
 
 ## Scope
 
-The standard applies to the change's scope: what it adds or rewrites, meaning the lines it changes and what they now do, plus the code its unreleased workstream (program, stack or series of changes) added in earlier commits or PRs.
+The standard applies to the change's scope: what it adds or rewrites, meaning the lines it changes and what they now do, plus the code its unreleased workstream (program, stack or series of changes) added in earlier commits or PRs that the caller names.
 
 - Findings in the workstream's earlier code count, and the change may fix them.
 - A regression the change causes in existing code, such as a caller it breaks, is in scope.

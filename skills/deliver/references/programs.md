@@ -15,7 +15,7 @@ A program runs in tracks. A track is a group of the program's issues that ships 
 Ask with the plan, unless the user already named one:
 
 - **Track gate** (default): final-review runs once, after the last issue's commits, over the whole branch. Brief the second opinion with the issues in commit order, each with its commit range, and ask each finding to name its issue.
-- **Issue gates:** final-review runs after each issue's commits, with the commit before them as its base, so it reviews that issue alone. It costs a review per issue; the track still opens one PR.
+- **Issue gates:** final-review runs after each issue's commits, with the commit before them as its base and the track's earlier issues as its workstream. It costs a review per issue; the track still opens one PR.
 
 ## Script
 
@@ -30,7 +30,7 @@ node --experimental-strip-types <deliver's folder>/scripts/check-tracks.mts <tra
 For each track, in plan order:
 
 1. **Claim** each of its issues, as deliver's step 4 says.
-2. **Hand off** the rest of the track's pass to a fresh subagent briefed with the track and its base, its issues, their drafts when they have them, the project instructions, the gate, and that the claims are done. Keep only its output block here, so context stays small.
+2. **Hand off** the rest of the track's pass to a fresh subagent briefed with the track and its base, its issues, their drafts when they have them, the project instructions, the gate, the posture and second-opinion harness when the caller named them, the program's earlier PRs not yet released as the gate's workstream, and that the claims are done. Keep only its output block here, so context stays small.
 3. **The subagent runs deliver's steps for the track,** in this order:
     1. Step 5 once: one branch on the base the script printed.
     2. Steps 6 and 8 per issue, in plan order: build it, then commit it. Each issue's commits, fixes from the gate included, name only that issue in their `Refs:` footer.

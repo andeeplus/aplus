@@ -11,7 +11,7 @@ metadata:
 
 # Code quality
 
-Use this skill for an unusually strict review against [the standard](references/standards.md): correctness first, then design, implementation quality, maintainability, abstraction quality, and codebase health. The standard's scope and posture bound everything below, the Core Prompt included: code the change does not add or rewrite is out of scope, noted once at most, and never a blocker.
+Use this skill for an unusually strict review against [the standard](references/standards.md): correctness first, then design, implementation quality, maintainability, abstraction quality, and codebase health. The standard's [scope](references/standards.md#scope) and posture bound everything below, the Core Prompt included: code outside the scope is noted once at most, and never a blocker.
 
 Above all, this skill should push the reviewer to be **ambitious** about code structure. Do not merely identify local cleanup opportunities. Actively search for "code judo" moves: restructurings that preserve behavior while making the implementation dramatically simpler, smaller, more direct, and more elegant.
 

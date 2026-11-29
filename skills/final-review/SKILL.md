@@ -10,14 +10,14 @@ The last gate before a commit or pull request. Run it end to end without asking;
 ## Rules
 
 - **Judge against the standard:** [code-quality's standard](../code-quality/references/standards.md), correctness first, at the posture the caller or user sets, `balanced` by default or `strict`. Choose it once, at the start; the stamp keeps it.
-- **Review the change, not the repository.** Findings apply to the change's scope: what it adds or rewrites, and what its unreleased workstream added before it, as [the standard's scope](../code-quality/references/standards.md#scope) says.
-- **End in bounded steps:** one fix pass, one re-check, and the second opinion's at most three rounds, then the verdict. No step starts another round.
+- **Review the change, not the repository.** Findings apply to [the change's scope](../code-quality/references/standards.md#scope).
+- **End in bounded steps:** one fix pass, one re-check with its in-place fixes, and the second opinion's at most three rounds, then the verdict. No step starts another round.
 - **Brief each reviewer from the source.** Every reviewer, and the second opinion's first round, starts from the change, the issue, spec or user request it answers, and the project instructions alone, because an account of the build anchors a review.
 - **Send design decisions to the user.** A design decision is a choice between designs that differ in contract, data shape, ownership, dependencies or user-visible behaviour. When the change needed one that the issue, spec and project rules do not settle, or a review surfaces one, report the options with their trade-offs and end `not ready`. The user's answer joins the spec for the next run.
 
 ## Change
 
-Run the gate from the repository root. A run from a subdirectory is a gate scoped to that subtree: its commands, scan and stamp cover only that subtree. The change under review is all three of the commands below, each ending in `"${LOCKS[@]}"` so lockfiles, which a package manager writes, stay out of every diff and list. Drop it only when the user asks for lockfiles.
+Run the gate from the repository root. A run from a subdirectory is a gate scoped to that subtree: its commands, scan and stamp measure only that subtree. The change under review is all three of the commands below, each ending in `"${LOCKS[@]}"` so lockfiles, which a package manager writes, stay out of every diff and list. Drop it only when the user asks for lockfiles.
 
 ```sh
 LOCKS=(':(exclude,glob)**/*.lock' ':(exclude,glob)**/*.lockb' ':(exclude,glob)**/*.lockfile' ':(exclude,glob)**/*-lock.json' ':(exclude,glob)**/*-lock.yaml' ':(exclude,glob)**/*-lock.yml' ':(exclude,glob)**/packages.lock.json' ':(exclude,glob)**/npm-shrinkwrap.json' ':(exclude,glob)**/go.sum')
@@ -55,7 +55,7 @@ Each reviewer returns findings with `file`, `line`, `summary` and `class`:
 - `nit`: real, but not quick, and it changes no behaviour. Nits never block.
 - `rework`: a violation of the standard, in the change's scope, that shapes its design or behaviour, such as a case it gets wrong or a workaround. Its fix may reach files outside the diff; it is still part of the change.
 
-A problem outside the change's scope is out of scope, whatever its class: list it on its own line, once, for an issue or an audit. It never blocks.
+A problem outside the change's scope, whatever its class, goes on its own line, once, for an issue or an audit. It never blocks.
 
 ## Script
 
@@ -66,10 +66,10 @@ node --experimental-strip-types <this skill's folder>/scripts/gate.mts read --ba
 node --experimental-strip-types <this skill's folder>/scripts/gate.mts write --base <ref> --verdict "<ready to ship|not ready>" --reviews <all|none|list> [--posture <balanced|strict>] [--reason "<one line>"]
 ```
 
-`<ref>` is the base from Change. The stamp is the verdict for this exact change and posture, kept outside the tree and shared by every worktree. `list` is names from the Reviews table, separated by commas. `--posture` defaults to `balanced`.
+`<ref>` is the base from Change. The stamp is the verdict for this exact change, lockfiles included, and posture, kept outside the tree: one per branch, shared by every worktree, or one per worktree on a detached HEAD. `list` is names from the Reviews table, separated by commas. `--posture` defaults to `balanced`.
 
-- **facts** prints the files and lines changed, and `small: yes`, or `small: no` with what makes it more: over 4 files or 60 lines, a new source file, a binary, a copy, or a move across directories. A new test or doc stays small.
-- **scan** prints `patterns:` with the pattern names it uses, then each added line that matches one, as `file:line`, the pattern names and the line, then `hits: <count>`. It skips lockfiles, prose such as Markdown, and the scan file below. The default patterns cover sleeps and timers, numeric timeouts, retries, swallowed errors, suppression pragmas, type escapes, patches of other code, magic accessors and `TODO`-style markers, across languages.
+- **facts** prints the files and lines changed, lockfiles excluded, and `small: yes`, or `small: no` with what makes it more: over 4 files or 60 lines, a new source file, a binary, a copy, or a move across directories. A new test or prose file is not new source.
+- **scan** prints `patterns:` with the pattern names it uses, then each added line that matches one, as `file:line`, the pattern names and the line, trimmed to 200 characters, then `hits: <count>`. It skips lockfiles, prose such as Markdown, and the scan file below. The default patterns cover sleeps and timers, numeric timeouts, retries, swallowed errors, suppression pragmas, type escapes, patches of other code, magic accessors and `TODO`-style markers, across languages.
 - **read** prints a `ready to ship` stamp's verdict, the reviews that ran, the posture and the reason, and exits 1 when there is none for this change. With `--all`, a stamp that skipped a review does not count; at `strict`, a `balanced` stamp does not.
 - **write** stamps the verdict, the reviews that ran and the posture. It refuses to skip a review without `--reason`.
 
@@ -99,7 +99,7 @@ Every verdict is stamped with `write` before the run ends.
     | `docs`    | [senior-technical-writer](../senior-technical-writer/SKILL.md) | The project's comment conventions. Where a folder whose behaviour changed has a README, it and any index that lists it are updated. A user-facing change has the release note the project requires, such as a changeset. |
 
 5. **Fix once.** In one pass, fix in the change, rather than report back, every `easy` and `rework` finding whose fix needs no design decision and builds on neither side of an open one, and hold the rest for the verdict; write a missing release note with [commit-expert](../commit-expert/SKILL.md#release-notes). Do not commit.
-6. **Re-check.** Run step 2 again, then re-run only the reviewers whose findings you fixed, with the same prompt. A finding counts when the fixes introduced it, when it is still unfixed from step 4, or when it is a correctness bug or a workaround in the change's scope: fix such a finding now, unless its fix needs a design decision, and run step 2 once more, with no further review. List any other new finding under Left, where it does not block.
+6. **Re-check.** Run step 2 again, then re-run only the reviewers whose findings you fixed, with the same prompt. A finding counts when the fixes introduced it, when it is still unfixed from step 4, or when it is a correctness bug or a workaround in the change's scope: fix a correctness bug or workaround now, unless its fix needs a design decision, and run step 2 once more, with no further review. List any other new finding under Left, where it does not block.
 7. **Second model**, when chosen. With the checks green, invoke the [second-opinion](../second-opinion/SKILL.md) skill by name and run it on the same base, with the round 1 notes it asks for. When the caller names a harness and model, pass them as `--harness` and `--model`. It reviews the change as built, even while a design decision is open, and uses the same classes. Verify each of its findings, then handle it as step 5 says. When the caller defers it for a layer of a stack, skip it: the caller runs it once over the whole stack ([stacks](../create-pr/references/stacks.md)).
 8. **Verdict.** Stamp it with the reviews that ran and the posture, then end with exactly one of:
 

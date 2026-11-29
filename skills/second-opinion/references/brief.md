@@ -45,8 +45,8 @@ class: easy | nit | rework
 
 - `easy`: a quick fix inside the change that needs no design decision.
 - `nit`: real, but not quick, and it changes no behaviour.
-- `rework`: a defect or workaround in what the change adds or rewrites that shapes its design or behaviour. Its fix may reach files outside the diff.
+- `rework`: a defect or workaround in the change's scope that shapes its design or behaviour. Its fix may reach files outside the diff.
 
-Report what the change adds, rewrites or breaks. List an existing problem it only touches separately, marked out of scope.
+The change's scope is what it adds, rewrites or breaks, plus any earlier work of its workstream the notes name. List a problem outside it separately, marked out of scope.
 
 End with one line: `findings: <count>`.

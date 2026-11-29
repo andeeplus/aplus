@@ -4,7 +4,7 @@ A workaround hides a symptom instead of fixing its cause (principle 3 of [the st
 
 Check each by concept, in any language:
 
-1. **Two owners of one state,** as [principle 8](standards.md#8-orthogonality-whenever-possible) defines it.
+1. **Two owners of one piece of state,** as [principle 8](standards.md#8-orthogonality-whenever-possible) defines it.
 2. **Time as a fix.** A sleep, poll, retry, or longer timeout or deadline that hides an ordering problem, a race or a flaky test. Wait on the actual condition or event, or fix the order.
 3. **Hidden failures.** An error swallowed, downgraded to a log or a warning, or turned into a default, where a caller needs to know. Let it reach the layer that can handle it.
 4. **Private internals.** Parsing or rewriting another tool's or library's private output, internal names or undocumented behaviour. Use its public interface, or ask upstream for one.
