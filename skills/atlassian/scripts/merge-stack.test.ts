@@ -108,3 +108,76 @@ test('does not merge when Bitbucket accepts the retarget but does not apply it',
 		done();
 	}
 });
+
+/**
+ * @remarks
+ * The same merge through a fake `twg`, with a fake `atlassian-cli` that is not logged in. `twg` replies with
+ * Bitbucket's pull request objects, as it does.
+ */
+test('falls back to twg when atlassian-cli is not logged in', () => {
+	const work = mkdtempSync(path.join(os.tmpdir(), 'merge-stack-twg-'));
+	try {
+		const bin = path.join(work, 'bin');
+		const state = path.join(work, 'prs.json');
+		const log = path.join(work, 'calls.log');
+		mkdirSync(bin);
+		writeFileSync(state, JSON.stringify([pr(1, 'a', 'main'), pr(2, 'b', 'a'), pr(3, 'c', 'b')]));
+		writeFileSync(path.join(bin, 'atlassian-cli'), '#!/bin/sh\nexit 1\n');
+		writeFileSync(
+			path.join(bin, 'twg'),
+			`#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === 'whoami') process.exit(0);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n');
+const prs = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, 'utf8'));
+const save = () => fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(prs));
+const flag = (name) => args[args.indexOf(name) + 1];
+const sub = args[2];
+if (sub === 'get') console.log(JSON.stringify(prs.find((p) => p.id === Number(args[3]))));
+else if (sub === 'query') console.log(JSON.stringify(prs.filter((p) => p.state === flag('--state'))));
+else if (sub === 'update') {
+	prs.find((p) => p.id === Number(flag('--pull-request'))).destination.branch.name = flag('--dest');
+	save();
+	console.log('{}');
+} else if (sub === 'merge') {
+	prs.find((p) => p.id === Number(flag('--pull-request'))).state = 'MERGED';
+	save();
+	console.log('{}');
+} else process.exit(2);
+`,
+		);
+		chmodSync(path.join(bin, 'atlassian-cli'), 0o755);
+		chmodSync(path.join(bin, 'twg'), 0o755);
+		const result = spawnSync(
+			process.execPath,
+			[
+				'--experimental-strip-types',
+				path.join(import.meta.dirname, 'merge-stack.mts'),
+				'repo',
+				'1',
+				'--strategy',
+				'squash',
+				'--apply',
+			],
+			{ env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` }, encoding: 'utf8' },
+		);
+		expect(result.stderr).toBe('');
+		const prsNow = JSON.parse(readFileSync(state, 'utf8')) as PullRequest[];
+		expect(prsNow.map((item) => [item.id, item.state, item.destination.branch.name])).toEqual([
+			[1, 'MERGED', 'main'],
+			[2, 'OPEN', 'main'],
+			[3, 'OPEN', 'b'],
+		]);
+		const merge = readFileSync(log, 'utf8')
+			.trim()
+			.split('\n')
+			.map((line) => JSON.parse(line) as string[])
+			.find((args) => args[2] === 'merge');
+		expect(merge).toEqual(
+			expect.arrayContaining(['--merge-strategy', 'squash', '--merge-message', 'PR 1', '--wait']),
+		);
+	} finally {
+		rmSync(work, { recursive: true, force: true });
+	}
+});

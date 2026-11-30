@@ -1,14 +1,15 @@
 ---
 name: atlassian
-description: Run Bitbucket Cloud, Jira and Confluence work through atlassian-cli. Use for Bitbucket PRs, stacks, pipelines and merges; Jira issues, links, comments, transitions and a board; Confluence pages for specs and ADRs; and CLI setup.
+description: Run Bitbucket Cloud, Jira and Confluence work through atlassian-cli, or the Teamwork Graph CLI (twg) when atlassian-cli is not logged in. Use for Bitbucket PRs, stacks, pipelines and merges; Jira issues, links, comments, transitions and a board; Confluence pages for specs and ADRs; and atlassian-cli or twg setup.
 ---
 
 # Atlassian
 
-Every product goes through [atlassian-cli](https://github.com/omar16100/atlassian-cli) 0.10.0 or later, with `-f json` when you read the output. Where a command lacks a field, `atlassian-cli <bb|jira|confluence> api <path>` calls the REST API with the stored credentials.
+Every product goes through [atlassian-cli](https://github.com/omar16100/atlassian-cli) 0.10.0 or later, with `-f json` when you read the output. Where a command lacks a field, `atlassian-cli <bb|jira|confluence> api <path>` calls the REST API with the stored credentials. When atlassian-cli is not logged in, the same work goes through the [Teamwork Graph CLI](https://developer.atlassian.com/platform/teamwork-graph/twg-cli/), `twg`.
 
 ## Rules
 
+- **Pick the CLI.** Run `atlassian-cli auth test`. When it passes, use atlassian-cli. When it fails, run `twg whoami`: when that passes, use `twg` with the commands in [references/twg.md](references/twg.md). When both fail, set one up as [references/setup.md](references/setup.md) says.
 - **Resolve project settings.** Start with the project's instructions, which may name the Jira project, the board and its statuses. Read the CLI profile, repository configuration and contribution guidance for the workspace, repository, Jira project and Confluence space. Read product settings for issue types and merge methods. When several targets remain, use the one recent comparable work uses.
 
 - **Ask before you publish,** unless the user asked for that exact action, or the [board](#board) mapping already approves the transition. Pushing, creating or editing PRs, issues, pages and comments, transitions and merging all publish.
@@ -26,6 +27,7 @@ Every product goes through [atlassian-cli](https://github.com/omar16100/atlassia
 | Jira issues: draft, create, link, comment, transition     | [references/jira.md](references/jira.md)             |
 | Move an issue on a board                                  | [references/jira.md](references/jira.md#board)       |
 | Confluence pages: concepts, specs, ADRs, RFCs             | [references/confluence.md](references/confluence.md) |
+| Any of the above through `twg`                            | [references/twg.md](references/twg.md)               |
 
 ## Board
 
@@ -43,4 +45,4 @@ A Jira board is a view of issues in a project. Creating an issue does not need o
 node --experimental-strip-types <this skill's folder>/scripts/create-issues.mts <file.md | folder> --project <KEY> [--apply]
 ```
 
-Without `--apply` it only validates and prints what it would create. `<issue script>` in the references means this command.
+Without `--apply` it only validates and prints what it would create. `<issue script>` in the references means this command. It and the stack script in [bitbucket.md](references/bitbucket.md#stacks) pick the CLI as the first rule says.

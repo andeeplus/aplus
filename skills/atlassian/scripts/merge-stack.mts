@@ -6,11 +6,12 @@
  *        [--workspace <slug>] [--apply]
  *
  * Without `--apply` it only prints the plan. Run it again for the next PR, which is then the bottom of what is
- * left. Needs `atlassian-cli` with a Bitbucket profile.
+ * left. Needs `atlassian-cli` with a Bitbucket profile, or, when atlassian-cli is not logged in, the Teamwork Graph
+ * CLI (`twg`) with a Bitbucket token.
  */
-import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { exec, payload, pickCli, rows, twg } from './cli.mts';
 
 export type PullRequest = {
 	id: number;
@@ -32,23 +33,67 @@ export function stackedOn(pr: PullRequest, open: PullRequest[]): PullRequest[] {
 	);
 }
 
-type Target = { repo: string; workspace?: string };
+export type Target = { repo: string; workspace?: string };
 
-function bb(target: Target, ...args: string[]): string {
+export type Bitbucket = {
+	get(id: number): PullRequest;
+	open(): PullRequest[];
+	retarget(id: number, base: string): void;
+	merge(id: number, strategy: string, message: string): void;
+};
+
+export function atlassianCli(target: Target): Bitbucket {
 	const workspace = target.workspace ? ['--workspace', target.workspace] : [];
-	return execFileSync('atlassian-cli', ['-f', 'json', 'bb', ...args, ...workspace], {
-		encoding: 'utf8',
-		stdio: ['ignore', 'pipe', 'inherit'],
-	});
+	const bb = (...args: string[]) => exec('atlassian-cli', ['-f', 'json', 'bb', ...args, ...workspace]);
+	const api = <T,>(endpoint: string, ...options: string[]) =>
+		JSON.parse(
+			bb(
+				'api',
+				`/2.0/repositories/{workspace}/${target.repo}/pullrequests${endpoint}`,
+				'--repo',
+				target.repo,
+				...options,
+			),
+		) as T;
+	return {
+		get: (id) => api<PullRequest>(`/${id}`),
+		// ponytail: one page of 50 open PRs; page through `next` if a repository has more.
+		open: () => api<{ values: PullRequest[] }>('', '--query', 'state=OPEN', '--query', 'pagelen=50').values,
+		retarget(id, base) {
+			api(`/${id}`, '-X', 'put', '-d', JSON.stringify({ destination: { branch: { name: base } } }));
+		},
+		merge(id, strategy, message) {
+			bb('pr', 'merge', target.repo, String(id), '--strategy', strategy, '--message', message);
+		},
+	};
 }
 
-function api<T>(target: Target, endpoint: string, ...options: string[]): T {
-	const base = `/2.0/repositories/{workspace}/${target.repo}/pullrequests`;
-	return JSON.parse(bb(target, 'api', `${base}${endpoint}`, '--repo', target.repo, ...options)) as T;
-}
-
-function readPullRequest(target: Target, id: number): PullRequest {
-	return api<PullRequest>(target, `/${id}`);
+export function teamworkGraph(target: Target): Bitbucket {
+	const scope = ['--repo', target.repo, ...(target.workspace ? ['--workspace', target.workspace] : [])];
+	const prs = (...args: string[]) => twg('bitbucket', 'pull-requests', ...args, ...scope);
+	return {
+		get(id) {
+			const value = payload(prs('get', String(id)));
+			return (Array.isArray(value) ? value[0] : value) as PullRequest;
+		},
+		// ponytail: one page of 50 open PRs, as above.
+		open: () => rows<PullRequest>(prs('query', '--state', 'OPEN', '--limit', '50')),
+		retarget(id, base) {
+			prs('update', '--pull-request', String(id), '--dest', base);
+		},
+		merge(id, strategy, message) {
+			prs(
+				'merge',
+				'--pull-request',
+				String(id),
+				'--merge-strategy',
+				strategy,
+				'--merge-message',
+				message,
+				'--wait',
+			);
+		},
+	};
 }
 
 function main(): void {
@@ -68,13 +113,12 @@ function main(): void {
 		);
 	}
 	const target: Target = { repo, workspace: values.workspace };
-	const pr = readPullRequest(target, Number(idText));
+	const bitbucket = pickCli() === 'twg' ? teamworkGraph(target) : atlassianCli(target);
+	const pr = bitbucket.get(Number(idText));
 	const blocked = problem(pr);
 	if (blocked) throw new Error(blocked);
 
-	// ponytail: one page of 50 open PRs; page through `next` if a repository has more.
-	const open = api<{ values: PullRequest[] }>(target, '', '--query', 'state=OPEN', '--query', 'pagelen=50').values;
-	const children = stackedOn(pr, open);
+	const children = stackedOn(pr, bitbucket.open());
 	const base = pr.destination.branch.name;
 	for (const child of children)
 		console.log(`retarget #${child.id} ${child.title}: ${child.destination.branch.name} -> ${base}`);
@@ -85,11 +129,11 @@ function main(): void {
 	}
 
 	for (const child of children) {
-		api(target, `/${child.id}`, '-X', 'put', '-d', JSON.stringify({ destination: { branch: { name: base } } }));
-		const now = readPullRequest(target, child.id).destination.branch.name;
+		bitbucket.retarget(child.id, base);
+		const now = bitbucket.get(child.id).destination.branch.name;
 		if (now !== base) throw new Error(`#${child.id} still targets ${now}, not ${base}. Nothing was merged.`);
 	}
-	bb(target, 'pr', 'merge', repo, String(pr.id), '--strategy', values.strategy!, '--message', pr.title);
+	bitbucket.merge(pr.id, values.strategy!, pr.title);
 	console.log(`merged #${pr.id}`);
 }
 

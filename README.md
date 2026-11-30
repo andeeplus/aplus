@@ -116,7 +116,7 @@ The skills chain into one flow. Each step names the skill that runs it, and each
 | [final-review](skills/final-review/SKILL.md)                       | Ship gate: the checks, then the reviews the agent picks for the change; a ready or not-ready verdict                                |
 | [create-issue](skills/create-issue/SKILL.md)                       | Issues that stand alone: duplicate check, problem and evidence first, programs of ordered issues                                    |
 | [create-pr](skills/create-pr/SKILL.md)                             | Open pull requests: one per issue or track, dependent work stacked, reviews answered, merged only when asked                        |
-| [atlassian](skills/atlassian/SKILL.md)                             | Bitbucket pull requests and pipelines, Jira issues, an optional board, Confluence pages, through atlassian-cli                      |
+| [atlassian](skills/atlassian/SKILL.md)                             | Bitbucket pull requests and pipelines, Jira issues, an optional board, Confluence pages, through atlassian-cli or twg               |
 | [github](skills/github/SKILL.md)                                   | Issues from validated draft files, pull requests and stacks with gh-stack, an optional project board, checks and reviews through gh |
 | [audit](skills/audit/SKILL.md)                                     | Audit an area into local notes, turn findings into issues, carry them through to merged PRs                                         |
 | [deliver](skills/deliver/SKILL.md)                                 | Take an idea, a ticket or a program of issues to pull requests ready to merge, running the other skills in order                    |
