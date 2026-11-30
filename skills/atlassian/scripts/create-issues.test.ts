@@ -189,3 +189,118 @@ else if (args[2] === 'links' && args[3] === 'create') {
 		rmSync(work, { recursive: true, force: true });
 	}
 });
+
+/**
+ * @remarks
+ * Same flow through a fake `twg`, with a fake `atlassian-cli` that is not logged in. Replies use twg's
+ * `{ apiVersion, data }` envelope; the first "link workitem" comes out inverted.
+ */
+it('--apply falls back to twg when atlassian-cli is not logged in', () => {
+	const work = mkdtempSync(path.join(os.tmpdir(), 'jira-issues-twg-'));
+	try {
+		const bin = path.join(work, 'bin');
+		const log = path.join(work, 'calls.log');
+		const state = path.join(work, 'links.json');
+		const drafts = path.join(work, 'drafts');
+		mkdirSync(bin);
+		mkdirSync(drafts);
+		writeFileSync(state, '{"next":1,"links":[]}');
+		writeFileSync(path.join(bin, 'atlassian-cli'), '#!/bin/sh\nexit 1\n');
+		writeFileSync(
+			path.join(bin, 'twg'),
+			`#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2).slice(0, -4);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n');
+const state = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, 'utf8'));
+const save = () => fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(state));
+const flag = (name) => args[args.indexOf(name) + 1];
+const reply = (data) => console.log(JSON.stringify({ apiVersion: 'v2', command: args.join('.'), data }));
+const command = args.filter((arg) => !arg.startsWith('-')).slice(0, 4).join(' ');
+if (process.argv[2] === 'whoami') process.exit(0);
+else if (command.startsWith('jira space issue-types')) reply([{ id: '1', name: 'Task' }]);
+else if (command.startsWith('jira workitem field create-metadata')) reply({ fields: [{ fieldId: 'summary', name: 'Summary', required: true, hasDefaultValue: false }] });
+else if (command.startsWith('jira workitem create')) { reply({ key: 'ABC-' + state.next++ }); save(); }
+else if (command.startsWith('jira workitem update')) reply({});
+else if (command.startsWith('jira workitem link workitem')) {
+	// "--id FROM --target-id TO" makes FROM blocked by TO: the first call is the inverted one.
+	const [from, to] = [flag('--id'), flag('--target-id')];
+	state.links.push({ id: String(state.next++), on: from, type: { name: 'Blocks' }, inwardIssue: { key: to } });
+	state.links.push({ id: String(state.next++), on: to, type: { name: 'Blocks' }, outwardIssue: { key: from } });
+	save();
+	reply({});
+} else if (command.startsWith('jira workitem link query')) {
+	reply(state.links.filter((link) => link.on === flag('--issue-id')).map(({ id, type, inwardIssue, outwardIssue }) => ({ id, type, inwardIssue, outwardIssue })));
+} else if (command.startsWith('jira workitem unlink workitem')) {
+	const gone = state.links.find((link) => link.id === flag('--link-id'));
+	state.links = state.links.filter((link) => link.on !== gone.on && !(link.inwardIssue?.key === gone.on || link.outwardIssue?.key === gone.on) || link.type.name !== 'Blocks');
+	save();
+	reply({});
+} else process.exit(2);
+`,
+		);
+		chmodSync(path.join(bin, 'atlassian-cli'), 0o755);
+		chmodSync(path.join(bin, 'twg'), 0o755);
+		writeFileSync(
+			path.join(drafts, 'T1.md'),
+			'---\ntemplate: Task\ntitle: First\nlabels: [core, ui]\n---\nsee #{T2}',
+		);
+		writeFileSync(path.join(drafts, 'T2.md'), '---\ntemplate: Task\ntitle: Second\nblockedBy: [T1]\n---\nBody');
+
+		const run = () =>
+			execFileSync(
+				process.execPath,
+				[
+					'--experimental-strip-types',
+					path.join(import.meta.dirname, 'create-issues.mts'),
+					drafts,
+					'--project',
+					'ABC',
+					'--apply',
+				],
+				{
+					env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, INIT_CWD: work },
+					stdio: 'pipe',
+				},
+			);
+		// Calls that change Jira: create, update, link and unlink, but not "link query".
+		const writes = () =>
+			readFileSync(log, 'utf8')
+				.trim()
+				.split('\n')
+				.map((line) => JSON.parse(line) as string[])
+				.filter((args) => ['create', 'update', 'link', 'unlink'].includes(args[2]) && args[3] !== 'query');
+
+		run();
+		const first = writes();
+		expect(
+			first
+				.filter((args) => args[2] === 'create')
+				.map((args) => [
+					args[args.indexOf('--summary') + 1],
+					args.includes('--labels') && args[args.indexOf('--labels') + 1],
+				]),
+		).toEqual([
+			['First', 'core,ui'],
+			['Second', false],
+		]);
+		expect(first.filter((args) => args[2] === 'update').map((args) => args.slice(3))).toEqual([
+			['--id', 'ABC-1', '--description', 'see ABC-2', '--description-format', 'markdown'],
+		]);
+		expect(
+			first
+				.filter((args) => args[2] === 'link' || args[2] === 'unlink')
+				.map((args) =>
+					args[2] === 'unlink'
+						? 'unlink'
+						: `${args[args.indexOf('--id') + 1]} -> ${args[args.indexOf('--target-id') + 1]}`,
+				),
+		).toEqual(['ABC-1 -> ABC-2', 'unlink', 'ABC-2 -> ABC-1']);
+
+		const before = writes().length;
+		run();
+		expect(writes().length).toBe(before);
+	} finally {
+		rmSync(work, { recursive: true, force: true });
+	}
+});
