@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2
+
+### Patch Changes
+
+- b877298: atlassian: fall back to the Teamwork Graph CLI (`twg`) when atlassian-cli is not logged in, in the skill and in its issue and stack scripts.
+
 ## 0.2.1
 
 ### Patch Changes
