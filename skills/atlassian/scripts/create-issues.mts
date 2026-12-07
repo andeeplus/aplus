@@ -5,12 +5,13 @@
  *
  * Draft format: ../../github/references/issues.md, with `template` set to the Jira issue type (such as Bug or
  * Task) and no form sections. Drafts and their `manifest.json` share one folder. Needs `atlassian-cli` with a
- * Jira profile.
+ * Jira profile, or, when atlassian-cli is not logged in, the Teamwork Graph CLI (`twg`) signed in.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { exec, payload, pickCli, rows, twg } from './cli.mts';
 
 export type Draft = {
 	file: string;
@@ -162,71 +163,171 @@ export function auditLinks(body: string, value = process.env.APLUS_AUDIT_DIRS ??
 
 const hasToken = (body: string) => body.search(KEY_TOKEN) !== -1;
 
-function cli(...args: string[]): string {
-	return execFileSync('atlassian-cli', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
-}
+export type Jira = {
+	types(project: string): Map<string, FieldMeta[]>;
+	/** Creates the issue and returns its key. */
+	create(project: string, draft: Draft, body: string, parent?: string): string;
+	updateBody(key: string, body: string): void;
+	/** Asks for `blocked` to be blocked by `blocker`; `linkBlocker` reads it back. */
+	link(blocker: string, blocked: string): void;
+	unlink(id: string): void;
+	links(key: string): IssueLink[];
+};
 
-function api<T>(endpoint: string): T {
-	return JSON.parse(cli('-f', 'json', 'jira', 'api', endpoint)) as T;
-}
-
-function readTypes(project: string): Map<string, FieldMeta[]> {
-	const { issueTypes } = api<{ issueTypes: Array<{ id: string; name: string }> }>(
-		`/rest/api/3/issue/createmeta/${project}/issuetypes`,
-	);
-	return new Map(
-		issueTypes.map(({ id, name }) => [
-			name,
-			api<{ fields: FieldMeta[] }>(`/rest/api/3/issue/createmeta/${project}/issuetypes/${id}`).fields,
-		]),
-	);
-}
-
-function createIssue(draft: Draft, project: string, manifest: Manifest): string {
-	const parent = draft.parent ? manifest[draft.parent]?.jira : undefined;
-	if (draft.parent && !parent) throw new Error(`${draft.file}: create parent ${draft.parent} first`);
-	const output = cli(
-		'jira',
-		'issue',
-		'create',
-		'--project',
-		project,
-		'--issue-type',
-		draft.template,
-		'--summary',
-		draft.title,
-		'--description',
-		resolveTokens(draft.body, manifest),
-		...(draft.labels.length > 0 ? ['--field', `labels=${JSON.stringify(draft.labels)}`] : []),
-		...(parent ? ['--field', `parent=${JSON.stringify({ key: parent })}`] : []),
-	);
+function newKey(output: string, file: string): string {
 	const created = JIRA_KEY.exec(output)?.[0];
-	if (!created) throw new Error(`${draft.file}: could not read the new issue key from: ${output.trim()}`);
+	if (!created) throw new Error(`${file}: could not read the new issue key from: ${output.trim()}`);
 	return created;
 }
 
-function blockedLinks(blocked: string): IssueLink[] {
-	return api<{ fields: { issuelinks: IssueLink[] } }>(`/rest/api/3/issue/${blocked}?fields=issuelinks`).fields
-		.issuelinks;
-}
+export const atlassianCli: Jira = {
+	types(project) {
+		const api = <T,>(endpoint: string) =>
+			JSON.parse(exec('atlassian-cli', ['-f', 'json', 'jira', 'api', endpoint])) as T;
+		const { issueTypes } = api<{ issueTypes: Array<{ id: string; name: string }> }>(
+			`/rest/api/3/issue/createmeta/${project}/issuetypes`,
+		);
+		return new Map(
+			issueTypes.map(({ id, name }) => [
+				name,
+				api<{ fields: FieldMeta[] }>(`/rest/api/3/issue/createmeta/${project}/issuetypes/${id}`).fields,
+			]),
+		);
+	},
+	create(project, draft, body, parent) {
+		const output = exec('atlassian-cli', [
+			'jira',
+			'issue',
+			'create',
+			'--project',
+			project,
+			'--issue-type',
+			draft.template,
+			'--summary',
+			draft.title,
+			'--description',
+			body,
+			...(draft.labels.length > 0 ? ['--field', `labels=${JSON.stringify(draft.labels)}`] : []),
+			...(parent ? ['--field', `parent=${JSON.stringify({ key: parent })}`] : []),
+		]);
+		return newKey(output, draft.file);
+	},
+	updateBody(key, body) {
+		exec('atlassian-cli', ['jira', 'issue', 'update', key, '--description', body]);
+	},
+	link(blocker, blocked) {
+		exec('atlassian-cli', ['jira', 'issue', 'links', 'create', blocker, blocked, '--link-type', 'Blocks']);
+	},
+	unlink(id) {
+		exec('atlassian-cli', ['jira', 'issue', 'links', 'delete', id]);
+	},
+	links(key) {
+		const issue = JSON.parse(
+			exec('atlassian-cli', ['-f', 'json', 'jira', 'api', `/rest/api/3/issue/${key}?fields=issuelinks`]),
+		) as { fields: { issuelinks: IssueLink[] } };
+		return issue.fields.issuelinks;
+	},
+};
+
+type TwgField = {
+	fieldId?: string;
+	key?: string;
+	id?: string;
+	name: string;
+	required?: boolean;
+	hasDefaultValue?: boolean;
+};
+
+export const teamworkGraph: Jira = {
+	types(project) {
+		const types = rows<{ name: string }>(twg('jira', 'space', 'issue-types', '--id-or-key', project));
+		return new Map(
+			types.map(({ name }) => [
+				name,
+				rows<TwgField>(
+					twg('jira', 'workitem', 'field', 'create-metadata', '--space', project, '--type', name),
+				).map((field) => ({
+					fieldId: field.fieldId ?? field.key ?? field.id ?? field.name,
+					name: field.name,
+					required: field.required === true,
+					hasDefaultValue: field.hasDefaultValue === true,
+				})),
+			]),
+		);
+	},
+	create(project, draft, body, parent) {
+		const reply = twg(
+			'jira',
+			'workitem',
+			'create',
+			'--yes',
+			'--space',
+			project,
+			'--type',
+			draft.template,
+			'--summary',
+			draft.title,
+			'--description',
+			body,
+			'--description-format',
+			'markdown',
+			...(draft.labels.length > 0 ? ['--labels', draft.labels.join(',')] : []),
+			...(parent ? ['--parent', parent] : []),
+		);
+		const key = (payload(reply) as { key?: string } | undefined)?.key;
+		return key ?? newKey(JSON.stringify(reply), draft.file);
+	},
+	updateBody(key, body) {
+		twg('jira', 'workitem', 'update', '--id', key, '--description', body, '--description-format', 'markdown');
+	},
+	link(blocker, blocked) {
+		twg(
+			'jira',
+			'workitem',
+			'link',
+			'workitem',
+			'--id',
+			blocker,
+			'--target-id',
+			blocked,
+			'--link-type-id',
+			'Blocks',
+		);
+	},
+	unlink(id) {
+		twg('jira', 'workitem', 'unlink', 'workitem', '--link-id', id);
+	},
+	links(key) {
+		return rows<IssueLink>(twg('jira', 'workitem', 'link', 'query', '--issue-id', key));
+	},
+};
 
 /** Creates a "blocks" link and reads it back; an inverted link is deleted and created the other way round. */
-function linkBlocker(blocker: string, blocked: string): void {
-	cli('jira', 'issue', 'links', 'create', blocker, blocked, '--link-type', 'Blocks');
-	let result = linkState(blockedLinks(blocked), blocker);
+function linkBlocker(jira: Jira, blocker: string, blocked: string): void {
+	jira.link(blocker, blocked);
+	let result = linkState(jira.links(blocked), blocker);
 	if (result.state === 'inverted' && result.id) {
-		cli('jira', 'issue', 'links', 'delete', result.id);
-		cli('jira', 'issue', 'links', 'create', blocked, blocker, '--link-type', 'Blocks');
-		result = linkState(blockedLinks(blocked), blocker);
+		jira.unlink(result.id);
+		jira.link(blocked, blocker);
+		result = linkState(jira.links(blocked), blocker);
 	}
 	if (result.state !== 'right') throw new Error(`${blocked}: could not make it "blocked by" ${blocker}`);
 }
 
-function apply(project: string, ordered: Draft[], pool: Draft[], manifest: Manifest, manifestPath: string): void {
+function apply(
+	jira: Jira,
+	project: string,
+	ordered: Draft[],
+	pool: Draft[],
+	manifest: Manifest,
+	manifestPath: string,
+): void {
 	const save = () => writeFileSync(manifestPath, `${JSON.stringify(manifest, null, '\t')}\n`);
 	for (const draft of ordered.filter((candidate) => !manifest[candidate.key])) {
 		const body = resolveTokens(draft.body, manifest);
-		manifest[draft.key] = { jira: createIssue(draft, project, manifest), bodyResolved: !hasToken(body) };
+		const parent = draft.parent ? manifest[draft.parent]?.jira : undefined;
+		if (draft.parent && !parent) throw new Error(`${draft.file}: create parent ${draft.parent} first`);
+		manifest[draft.key] = { jira: jira.create(project, draft, body, parent), bodyResolved: !hasToken(body) };
 		save();
 		console.log(`[issue] ${manifest[draft.key].jira} ${draft.title}`);
 	}
@@ -234,12 +335,12 @@ function apply(project: string, ordered: Draft[], pool: Draft[], manifest: Manif
 		const entry = manifest[draft.key];
 		if (!entry.bodyResolved) {
 			const body = resolveTokens(draft.body, manifest);
-			cli('jira', 'issue', 'update', entry.jira, '--description', body);
+			jira.updateBody(entry.jira, body);
 			entry.bodyResolved = !hasToken(body);
 		}
 		const linked = new Set(entry.blockedByLinked ?? []);
 		for (const blocker of draft.blockedBy.filter((key) => !linked.has(key) && manifest[key])) {
-			linkBlocker(manifest[blocker].jira, entry.jira);
+			linkBlocker(jira, manifest[blocker].jira, entry.jira);
 			linked.add(blocker);
 			entry.blockedByLinked = [...linked];
 			save();
@@ -294,7 +395,8 @@ if (isMain)
 		const manifestPath = path.join(dir, 'manifest.json');
 		const manifest: Manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : {};
 
-		const errors = validateDrafts(selected, readTypes(values.project), new Set(Object.keys(manifest)));
+		const jira = pickCli() === 'twg' ? teamworkGraph : atlassianCli;
+		const errors = validateDrafts(selected, jira.types(values.project), new Set(Object.keys(manifest)));
 		if (errors.length > 0) {
 			for (const error of errors) console.error(`[error] ${error}`);
 			process.exit(1);
@@ -312,6 +414,6 @@ if (isMain)
 			);
 		}
 		console.log(`\n${ordered.length} drafts valid.`);
-		if (values.apply) apply(values.project, ordered, pool, manifest, manifestPath);
+		if (values.apply) apply(jira, values.project, ordered, pool, manifest, manifestPath);
 		else console.log('Dry run. Add --apply to create the new ones.');
 	});
