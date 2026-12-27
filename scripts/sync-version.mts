@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const MANIFESTS = [
+	'.antigravity-plugin/plugin.json',
 	'.claude-plugin/plugin.json',
 	'.codex-plugin/plugin.json',
 	'.cursor-plugin/plugin.json',
