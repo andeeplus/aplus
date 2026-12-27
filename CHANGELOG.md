@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3
+
+### Patch Changes
+
+- 7f50b5f: Install aplus in Antigravity from this repository.
+
 ## 0.2.2
 
 ### Patch Changes
