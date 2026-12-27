@@ -1,6 +1,7 @@
 # Changes to skills, workflows and manifests need the owner's review
 /skills/ @andeeplus
 /.github/ @andeeplus
+/.antigravity-plugin/ @andeeplus
 /.claude-plugin/ @andeeplus
 /.codex-plugin/ @andeeplus
 /.cursor-plugin/ @andeeplus

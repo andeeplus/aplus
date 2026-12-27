@@ -6,9 +6,19 @@
 ██  ██   █     █████▀ ██ ▀█▄ ██ ██████ ██████ █████▀
 ```
 
-Agent skills for shipping changes with care: a ship gate before every commit or pull request, a second opinion from a different model, audits that become issues, stacked pull requests, and Gherkin scenarios for every bug. They work in Claude Code, Codex, Cursor, GitHub Copilot, OpenCode and Pi.
+Agent skills for shipping changes with care: a ship gate before every commit or pull request, a second opinion from a different model, audits that become issues, stacked pull requests, and Gherkin scenarios for every bug. They work in Antigravity, Claude Code, Codex, Cursor, GitHub Copilot, OpenCode and Pi.
 
 ## Install
+
+### Antigravity
+
+```sh
+agy plugin install https://github.com/andeeplus/aplus
+```
+
+Re-run the same command to update. The skills are available as `/<skill>` across the Antigravity CLI, App and IDE.
+
+For a single workspace, clone the repository into `.agents/plugins/aplus`.
 
 ### Claude Code
 
